@@ -1,10 +1,12 @@
 import { Edition, SyncStatus, WordPressMediaItem } from './types';
 
-const WP_URL = (process.env.WORDPRESS_API_URL || 'https://lawngreen-wasp-141236.hostingersite.com').trim();
+export const WP_URL = (process.env.WORDPRESS_API_URL || 'https://lawngreen-wasp-141236.hostingersite.com')
+  .trim()
+  .replace(/\/+$/, '');
 const WP_USER = (process.env.WORDPRESS_APP_USERNAME || '').trim();
 const WP_PASS = (process.env.WORDPRESS_APP_PASSWORD || '').trim();
 
-function getAuthHeader(): string | null {
+export function getAuthHeader(): string | null {
   if (!WP_USER || !WP_PASS || WP_USER === 'your_wp_username') {
     return null;
   }

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { removeEdition } from '@/lib/editions';
+import { refreshPublicSite } from '@/lib/articles';
 
 export async function DELETE(
   request: Request,
@@ -12,6 +13,7 @@ export async function DELETE(
     }
 
     const success = await removeEdition(id);
+    await refreshPublicSite(['editions']);
     return NextResponse.json({
       success,
       message: 'సంచిక విజయవంతంగా తొలగించబడింది (Edition deleted successfully)',

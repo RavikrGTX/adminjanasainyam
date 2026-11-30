@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { LogOut, RefreshCw, ChevronDown, CalendarDays, Loader2 } from 'lucide-react';
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import { LogOut, RefreshCw, ChevronDown, CalendarDays, Loader2, Newspaper, FileText } from 'lucide-react';
 import { SyncStatus, UserSession } from '@/lib/types';
 import { formatTeluguDate, formatEnglishDate } from '@/lib/dateUtils';
 import { useLang } from '@/contexts/LanguageContext';
@@ -10,9 +11,10 @@ import { LanguageToggle } from './LanguageToggle';
 
 interface HeaderProps {
   user: UserSession | null;
-  syncStatus: SyncStatus | null;
-  onRefreshSync: () => void;
-  isSyncing: boolean;
+  syncStatus?: SyncStatus | null;
+  /** Omit on pages that don't show the website status button. */
+  onRefreshSync?: () => void;
+  isSyncing?: boolean;
 }
 
 function StatusDot({ online, checking }: { online: boolean | undefined; checking: boolean }) {
@@ -27,8 +29,9 @@ function StatusDot({ online, checking }: { online: boolean | undefined; checking
   );
 }
 
-export function Header({ user, syncStatus, onRefreshSync, isSyncing }: HeaderProps) {
+export function Header({ user, syncStatus = null, onRefreshSync, isSyncing = false }: HeaderProps) {
   const router = useRouter();
+  const pathname = usePathname();
   const { t, lang } = useLang();
   const [menuOpen, setMenuOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -94,6 +97,7 @@ export function Header({ user, syncStatus, onRefreshSync, isSyncing }: HeaderPro
               <span className="font-medium">{today}</span>
             </div>
 
+            {onRefreshSync && (
             <button
               onClick={onRefreshSync}
               title={t('checkAgain')}
@@ -105,6 +109,7 @@ export function Header({ user, syncStatus, onRefreshSync, isSyncing }: HeaderPro
               </span>
               <RefreshCw className={`w-3.5 h-3.5 text-blue-300 ${isSyncing ? 'animate-spin' : ''}`} />
             </button>
+            )}
 
             <LanguageToggle variant="header" compact />
 
@@ -154,6 +159,26 @@ export function Header({ user, syncStatus, onRefreshSync, isSyncing }: HeaderPro
             </div>
           </div>
         </div>
+
+        {/* Section tabs */}
+        <nav className="flex gap-1 -mb-px overflow-x-auto no-scrollbar" aria-label="Sections">
+          {[
+            { href: '/', label: t('navEditions'), icon: Newspaper, active: pathname === '/' },
+            { href: '/articles', label: t('navArticles'), icon: FileText, active: pathname.startsWith('/articles') },
+          ].map(({ href, label, icon: Icon, active }) => (
+            <Link
+              key={href}
+              href={href}
+              aria-current={active ? 'page' : undefined}
+              className={`inline-flex items-center gap-2 h-11 px-4 border-b-[3px] text-sm font-semibold font-sans-telugu transition-colors ${
+                active ? 'border-brand text-white' : 'border-transparent text-blue-200 hover:text-white'
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              {label}
+            </Link>
+          ))}
+        </nav>
       </div>
     </header>
   );

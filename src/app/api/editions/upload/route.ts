@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createEdition } from '@/lib/editions';
+import { refreshPublicSite } from '@/lib/articles';
 
 export async function POST(request: Request) {
   try {
@@ -30,6 +31,8 @@ export async function POST(request: Request) {
       region,
       pageCount,
     });
+
+    if (storage === 'wordpress') await refreshPublicSite(['editions']);
 
     return NextResponse.json({
       success: true,
