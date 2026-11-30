@@ -1,104 +1,93 @@
 import fs from 'fs';
 import path from 'path';
 import { Edition } from './types';
-import { getWordPressEditions, uploadToWordPress, deleteFromWordPress } from './wordpress';
+import { getWordPressEditions, uploadToWordPress, deleteFromWordPress, isWordPressConfigured } from './wordpress';
 
+// WordPress is the source of truth. The local JSON cache + uploads folder are
+// a best-effort extra for local development: production hosts (Vercel etc.)
+// have a read-only filesystem, so every disk operation here must never throw.
 const DATA_DIR = path.join(process.cwd(), 'data');
 const EDITIONS_FILE = path.join(DATA_DIR, 'editions.json');
 const UPLOADS_DIR = path.join(process.cwd(), 'public', 'uploads', 'editions');
 
-function ensureDirectories() {
-  if (!fs.existsSync(DATA_DIR)) {
+function tryWriteJson(list: Edition[]): boolean {
+  try {
     fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-  if (!fs.existsSync(UPLOADS_DIR)) {
-    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-  }
-  if (!fs.existsSync(EDITIONS_FILE)) {
-    fs.writeFileSync(EDITIONS_FILE, JSON.stringify([], null, 2), 'utf-8');
+    fs.writeFileSync(EDITIONS_FILE, JSON.stringify(list, null, 2), 'utf-8');
+    return true;
+  } catch {
+    return false;
   }
 }
 
 export function getLocalEditions(): Edition[] {
-  ensureDirectories();
   try {
-    const raw = fs.readFileSync(EDITIONS_FILE, 'utf-8');
-    return JSON.parse(raw);
-  } catch (err) {
-    console.error('Failed reading local editions:', err);
+    if (!fs.existsSync(EDITIONS_FILE)) return [];
+    const parsed = JSON.parse(fs.readFileSync(EDITIONS_FILE, 'utf-8'));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
     return [];
   }
 }
 
 export function saveLocalEdition(edition: Edition): void {
-  ensureDirectories();
   const list = getLocalEditions();
-  const existingIdx = list.findIndex((e) => String(e.id) === String(edition.id));
-  if (existingIdx >= 0) {
-    list[existingIdx] = edition;
-  } else {
-    list.unshift(edition);
-  }
-  fs.writeFileSync(EDITIONS_FILE, JSON.stringify(list, null, 2), 'utf-8');
+  const idx = list.findIndex((e) => String(e.id) === String(edition.id));
+  if (idx >= 0) list[idx] = edition;
+  else list.unshift(edition);
+  tryWriteJson(list);
 }
 
 export function deleteLocalEdition(id: string | number): boolean {
-  ensureDirectories();
   const list = getLocalEditions();
   const target = list.find((e) => String(e.id) === String(id));
   if (!target) return false;
 
-  // If local file, delete file
   if (target.source === 'local' && target.pdfUrl.startsWith('/uploads/')) {
-    const filePath = path.join(process.cwd(), 'public', target.pdfUrl);
-    if (fs.existsSync(filePath)) {
-      try {
-        fs.unlinkSync(filePath);
-      } catch (e) {
-        console.warn('Could not delete local file:', e);
-      }
+    try {
+      fs.unlinkSync(path.join(process.cwd(), 'public', target.pdfUrl));
+    } catch {
+      /* file already gone or read-only disk */
     }
   }
 
-  const updated = list.filter((e) => String(e.id) !== String(id));
-  fs.writeFileSync(EDITIONS_FILE, JSON.stringify(updated, null, 2), 'utf-8');
+  tryWriteJson(list.filter((e) => String(e.id) !== String(id)));
   return true;
 }
 
-// Get unified list of editions
+// Unified list: WordPress items, enriched with any locally cached metadata.
 export async function getAllEditions(): Promise<Edition[]> {
-  ensureDirectories();
-  const localList = getLocalEditions();
   const wpList = await getWordPressEditions();
+  const localList = getLocalEditions();
+  const localById = new Map(localList.map((e) => [String(e.id), e]));
 
-  // Deduplicate by pdfUrl or title
-  const seenUrls = new Set<string>();
   const combined: Edition[] = [];
+  const seen = new Set<string>();
 
-  // Local editions take priority or are merged
+  for (const wp of wpList) {
+    const cached = localById.get(String(wp.id));
+    combined.push(cached ? { ...wp, ...cached, source: 'wordpress' } : wp);
+    seen.add(String(wp.id));
+  }
+
+  // Local-only uploads (dev fallback). Skip stale cache entries for WordPress
+  // items that no longer exist there.
   for (const item of localList) {
-    seenUrls.add(item.pdfUrl);
+    if (seen.has(String(item.id))) continue;
+    if (item.source === 'wordpress' && isWordPressConfigured()) continue;
     combined.push(item);
   }
 
-  for (const item of wpList) {
-    if (!seenUrls.has(item.pdfUrl)) {
-      seenUrls.add(item.pdfUrl);
-      combined.push(item);
-    }
-  }
-
-  // Sort newest publication date first, fallback to uploadedAt
   combined.sort((a, b) => {
-    const dateA = new Date(a.date || a.uploadedAt).getTime();
-    const dateB = new Date(b.date || b.uploadedAt).getTime();
-    return dateB - dateA;
+    const da = new Date(a.date || a.uploadedAt).getTime();
+    const db = new Date(b.date || b.uploadedAt).getTime();
+    return db - da;
   });
 
   return combined;
 }
 
-// Save uploaded PDF (try WordPress first, fallback to local storage)
+// Save uploaded PDF (WordPress first, local disk only as a dev fallback)
 export async function createEdition({
   fileBuffer,
   fileName,
@@ -114,25 +103,25 @@ export async function createEdition({
   region: string;
   pageCount?: number;
 }): Promise<{ edition: Edition; storage: 'wordpress' | 'local' }> {
-  ensureDirectories();
-
-  // Try WordPress upload first
   const wpResult = await uploadToWordPress(fileBuffer, fileName, title, { date, region, pageCount });
   if (wpResult) {
     const finalEdition: Edition = {
       ...wpResult,
       date: date || wpResult.date,
       region: region || 'ప్రధాన సంచిక (Main Edition)',
-      pageCount: pageCount,
+      pageCount,
     };
-    saveLocalEdition(finalEdition); // Cache metadata
+    saveLocalEdition(finalEdition);
     return { edition: finalEdition, storage: 'wordpress' };
   }
 
-  // Fallback to local storage
   const cleanFileName = `${Date.now()}-${fileName.replace(/[^a-zA-Z0-9.-]/g, '_')}`;
-  const localFilePath = path.join(UPLOADS_DIR, cleanFileName);
-  fs.writeFileSync(localFilePath, fileBuffer);
+  try {
+    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+    fs.writeFileSync(path.join(UPLOADS_DIR, cleanFileName), fileBuffer);
+  } catch {
+    throw new Error('వర్డ్‌ప్రెస్‌కు అప్‌లోడ్ విఫలమైంది (WordPress upload failed — check the WordPress credentials)');
+  }
 
   const localEdition: Edition = {
     id: `local-${Date.now()}`,
@@ -142,7 +131,7 @@ export async function createEdition({
     pdfUrl: `/uploads/editions/${cleanFileName}`,
     fileName: cleanFileName,
     fileSize: fileBuffer.length,
-    pageCount: pageCount,
+    pageCount,
     uploadedAt: new Date().toISOString(),
     source: 'local',
   };
@@ -153,9 +142,7 @@ export async function createEdition({
 
 export async function removeEdition(id: string | number): Promise<boolean> {
   const localDeleted = deleteLocalEdition(id);
-  if (typeof id === 'number' || !String(id).startsWith('local-')) {
-    await deleteFromWordPress(id);
-  }
-  return localDeleted;
+  if (String(id).startsWith('local-')) return localDeleted;
+  const wpDeleted = await deleteFromWordPress(id);
+  return wpDeleted || localDeleted;
 }
-

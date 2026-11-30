@@ -72,6 +72,29 @@ export async function pingWordPress(): Promise<SyncStatus> {
   }
 }
 
+// Caption format written by uploadToWordPress: "edition_date=YYYY-MM-DD; pages=8; region=..."
+function parseCaptionMeta(html?: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!html) return out;
+  const text = decodeEntities(html.replace(/<[^>]*>/g, ''));
+  for (const part of text.split(';')) {
+    const [k, ...v] = part.split('=');
+    if (k && v.length) out[k.trim()] = v.join('=').trim();
+  }
+  if (out.edition_date && !/^d{4}-d{2}-d{2}$/.test(out.edition_date)) delete out.edition_date;
+  return out;
+}
+
+function decodeEntities(str: string): string {
+  return str
+    .replace(/&#(d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#039;|&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>');
+}
+
 export async function getWordPressEditions(): Promise<Edition[]> {
   try {
     const res = await fetch(`${WP_URL}/wp-json/wp/v2/media?mime_type=application/pdf&per_page=100`, {
@@ -93,16 +116,19 @@ export async function getWordPressEditions(): Promise<Edition[]> {
       const fullThumb = item.media_details?.sizes?.full?.source_url;
       const thumb = mediumThumb || fullThumb || undefined;
 
-      const dateStr = item.date ? item.date.split('T')[0] : new Date().toISOString().split('T')[0];
-      const titleStr = item.title?.rendered ? item.title.rendered.replace(/&#8211;|-/g, ' ').trim() : 'జనసైన్యం దినపత్రిక';
+      const meta = parseCaptionMeta(item.caption?.rendered);
+      const dateStr = meta.edition_date || (item.date ? item.date.split('T')[0] : new Date().toISOString().split('T')[0]);
+      const titleStr = item.title?.rendered ? decodeEntities(item.title.rendered).trim() : 'జనసైన్యం దినపత్రిక';
+      const pages = meta.pages ? parseInt(meta.pages, 10) : undefined;
 
       return {
         id: item.id,
         title: titleStr,
         date: dateStr,
-        region: 'ప్రధాన సంచిక (Main Edition)',
+        region: meta.region || 'ప్రధాన సంచిక (Main Edition)',
         pdfUrl: item.source_url || item.guid?.rendered,
         thumbnailUrl: thumb,
+        pageCount: pages && !Number.isNaN(pages) ? pages : undefined,
         fileName: item.slug || `edition-${item.id}.pdf`,
         fileSize: item.media_details?.filesize || 0,
         uploadedAt: item.date || new Date().toISOString(),
