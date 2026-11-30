@@ -267,6 +267,36 @@ const translations = {
 
   // ── Viewer ──
   fitWidth: { te: 'వెడల్పుకు సరిపోయేలా', en: 'Fit to width' },
+
+  // ── Videos ──
+  navVideos: { te: 'వీడియోలు', en: 'Videos' },
+  videos: { te: 'వీడియోలు', en: 'Videos' },
+  videosSubtitle: { te: 'యూట్యూబ్ లింక్ పేస్ట్ చేస్తే చాలు – వెబ్‌సైట్‌లో వీడియో కనిపిస్తుంది', en: 'Just paste a YouTube link – it shows up on the website' },
+  addVideo: { te: 'వీడియో జోడించండి', en: 'Add video' },
+  editVideo: { te: 'వీడియో సవరించండి', en: 'Edit video' },
+  pasteYoutubeLink: { te: 'యూట్యూబ్ లింక్ ఇక్కడ పేస్ట్ చేయండి', en: 'Paste a YouTube link here' },
+  youtubeLink: { te: 'యూట్యూబ్ లింక్', en: 'YouTube link' },
+  paste: { te: 'పేస్ట్', en: 'Paste' },
+  checkingVideo: { te: 'వీడియో తనిఖీ చేస్తోంది...', en: 'Checking video...' },
+  invalidYoutube: { te: 'ఇది సరైన యూట్యూబ్ లింక్ కాదు', en: 'This is not a valid YouTube link' },
+  videoTitle: { te: 'వీడియో శీర్షిక', en: 'Video title' },
+  videoTitleHint: { te: 'యూట్యూబ్ నుండి తీసుకున్నాం – కావాలంటే తెలుగులో మార్చండి', en: 'Taken from YouTube – change it to Telugu if you like' },
+  videoDescription: { te: 'వివరణ (ఐచ్ఛికం)', en: 'Description (optional)' },
+  videoDescriptionPlaceholder: { te: 'ఈ వీడియో గురించి 1–2 వాక్యాలు', en: '1–2 sentences about this video' },
+  publishVideo: { te: 'వెబ్‌సైట్‌లో ప్రచురించండి', en: 'Publish to website' },
+  videoPublished: { te: 'వీడియో వెబ్‌సైట్‌లో ప్రచురించబడింది', en: 'Video published to the website' },
+  videoSaved: { te: 'వీడియో సేవ్ అయింది', en: 'Video saved' },
+  videoDeleted: { te: 'వీడియో తొలగించబడింది', en: 'Video deleted' },
+  deleteVideoTitle: { te: 'ఈ వీడియోను తొలగించాలా?', en: 'Delete this video?' },
+  deleteVideoBody: { te: 'ఇది వెబ్‌సైట్ నుండి తీసివేయబడుతుంది. యూట్యూబ్‌లో వీడియో అలాగే ఉంటుంది.', en: 'It will be removed from the website. The video stays on YouTube.' },
+  noVideos: { te: 'ఇంకా వీడియోలు లేవు', en: 'No videos yet' },
+  noVideosHint: { te: 'పైన యూట్యూబ్ లింక్ పేస్ట్ చేసి మొదటి వీడియో జోడించండి.', en: 'Paste a YouTube link above to add your first video.' },
+  noVideoMatches: { te: 'సరిపోయే వీడియోలు లేవు', en: 'No matching videos' },
+  searchVideos: { te: 'శీర్షికతో వెతకండి...', en: 'Search by title...' },
+  watchOnYoutube: { te: 'యూట్యూబ్‌లో చూడండి', en: 'Watch on YouTube' },
+  play: { te: 'ప్లే', en: 'Play' },
+  alreadyAdded: { te: 'ఈ వీడియో ఇప్పటికే జోడించబడింది', en: 'This video has already been added' },
+  addedOn: { te: 'జోడించింది', en: 'Added' },
 } as const;
 
 export type TranslationKey = keyof typeof translations;

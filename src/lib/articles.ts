@@ -1,6 +1,7 @@
 // News articles, stored as WordPress posts. The public e-paper site
 // (janasainyam_new_demo, src/lib/articles.ts) reads the published ones.
 import { WP_URL, getAuthHeader } from './wordpress';
+import { getVideoCategoryId, VIDEO_CATEGORY_SLUG } from './videos';
 
 export type ArticleStatus = 'publish' | 'draft';
 
@@ -47,6 +48,9 @@ interface WpPost {
   id: number;
   date: string;
   modified: string;
+  // UTC versions – `date`/`modified` are WordPress-local time with no zone.
+  date_gmt?: string;
+  modified_gmt?: string;
   status: string;
   link: string;
   title: { raw?: string; rendered: string };
@@ -70,7 +74,7 @@ function stripTags(html: string): string {
     .trim();
 }
 
-async function wp<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function wp<T>(path: string, init: RequestInit = {}): Promise<T> {
   const auth = getAuthHeader();
   if (!auth) throw new WordPressError('WordPress credentials are not configured', 503);
 
@@ -95,7 +99,7 @@ async function wp<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 function toArticle(post: WpPost): Article {
   const media = post._embedded?.['wp:featuredmedia']?.[0];
-  const terms = (post._embedded?.['wp:term'] || []).flat().filter((t) => t.taxonomy === 'category' && t.slug !== 'uncategorized');
+  const terms = (post._embedded?.['wp:term'] || []).flat().filter((t) => t.taxonomy === 'category' && t.slug !== 'uncategorized' && t.slug !== VIDEO_CATEGORY_SLUG);
   const mediaUrl = media?.media_details?.sizes?.medium_large?.source_url || media?.source_url;
 
   return {
@@ -104,8 +108,8 @@ function toArticle(post: WpPost): Article {
     excerpt: post.excerpt.raw ?? stripTags(post.excerpt.rendered),
     content: post.content.raw ?? post.content.rendered,
     status: post.status === 'publish' ? 'publish' : 'draft',
-    date: post.date,
-    modified: post.modified,
+    date: post.date_gmt ? `${post.date_gmt}Z` : post.date,
+    modified: post.modified_gmt ? `${post.modified_gmt}Z` : post.modified,
     link: post.link,
     publicUrl:
       post.status === 'publish' && process.env.PUBLIC_SITE_URL
@@ -119,8 +123,10 @@ function toArticle(post: WpPost): Article {
 const EMBED = '_embed=wp:featuredmedia,wp:term';
 
 export async function listArticles(): Promise<Article[]> {
+  // Videos are posts too (see videos.ts) – keep them out of the articles list.
+  const videoCat = await getVideoCategoryId();
   const posts = await wp<WpPost[]>(
-    `/posts?context=edit&status=publish,draft,pending,future,private&per_page=100&orderby=modified&order=desc&${EMBED}`
+    `/posts?context=edit&categories_exclude=${videoCat}&status=publish,draft,pending,future,private&per_page=100&orderby=modified&order=desc&${EMBED}`
   );
   return posts.map(toArticle);
 }
@@ -166,7 +172,7 @@ export async function deleteArticle(id: number): Promise<void> {
 
 export async function listCategories(): Promise<ArticleCategory[]> {
   const cats = await wp<ArticleCategory[]>('/categories?per_page=100&orderby=name&_fields=id,name,slug,count');
-  return cats.filter((c) => c.slug !== 'uncategorized');
+  return cats.filter((c) => c.slug !== 'uncategorized' && c.slug !== VIDEO_CATEGORY_SLUG);
 }
 
 export async function createCategory(name: string): Promise<ArticleCategory> {

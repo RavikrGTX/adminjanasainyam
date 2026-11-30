@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { LogOut, RefreshCw, ChevronDown, CalendarDays, Loader2, Newspaper, FileText } from 'lucide-react';
+import { LogOut, RefreshCw, ChevronDown, CalendarDays, Loader2, Newspaper, FileText, MonitorPlay } from 'lucide-react';
 import { SyncStatus, UserSession } from '@/lib/types';
 import { formatTeluguDate, formatEnglishDate } from '@/lib/dateUtils';
 import { useLang } from '@/contexts/LanguageContext';
@@ -165,6 +165,7 @@ export function Header({ user, syncStatus = null, onRefreshSync, isSyncing = fal
           {[
             { href: '/', label: t('navEditions'), icon: Newspaper, active: pathname === '/' },
             { href: '/articles', label: t('navArticles'), icon: FileText, active: pathname.startsWith('/articles') },
+            { href: '/videos', label: t('navVideos'), icon: MonitorPlay, active: pathname.startsWith('/videos') },
           ].map(({ href, label, icon: Icon, active }) => (
             <Link
               key={href}
