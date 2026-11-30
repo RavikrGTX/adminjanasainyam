@@ -112,6 +112,89 @@ const translations = {
 
   // ── Misc ──
   dataLoading: { te: 'డేటా లోడ్ అవుతోంది...', en: 'Loading data...' },
+  retry: { te: 'మళ్ళీ ప్రయత్నించండి', en: 'Try again' },
+  loadFailed: { te: 'సంచికలను లోడ్ చేయడం విఫలమైంది', en: 'Could not load editions' },
+
+  // ── Login (redesign) ──
+  loginWelcome: { te: 'మళ్ళీ స్వాగతం', en: 'Welcome back' },
+  loginWelcomeDesc: { te: 'ఈ-పేపర్ నిర్వహణకు లాగిన్ అవ్వండి', en: 'Sign in to manage the e-paper' },
+  loginTagline: { te: 'ప్రతి ఉదయం, మీ పాఠకుల చేతుల్లో.', en: 'Every morning, in your readers’ hands.' },
+  loginFeature1: { te: 'నిమిషంలో రోజువారీ సంచిక అప్లోడ్', en: 'Publish the daily edition in under a minute' },
+  loginFeature2: { te: 'వెబ్‌సైట్‌కు నేరుగా ప్రచురణ', en: 'Goes live on the website instantly' },
+  loginFeature3: { te: 'వాట్సాప్‌లో ఒక్క క్లిక్‌తో షేర్', en: 'One-tap sharing on WhatsApp' },
+  showPassword: { te: 'పాస్‌వర్డ్ చూపించు', en: 'Show password' },
+  hidePassword: { te: 'పాస్‌వర్డ్ దాచు', en: 'Hide password' },
+
+  // ── Header (redesign) ──
+  websiteLive: { te: 'వెబ్‌సైట్ కనెక్ట్ అయింది', en: 'Website connected' },
+  websiteDown: { te: 'వెబ్‌సైట్ కనెక్ట్ కాలేదు', en: 'Website not connected' },
+  checkAgain: { te: 'మళ్ళీ తనిఖీ చేయండి', en: 'Check again' },
+  chiefEditor: { te: 'ప్రధాన సంపాదకుడు', en: 'Chief Editor' },
+  signedInAs: { te: 'లాగిన్ అయినవారు', en: 'Signed in as' },
+
+  // ── Today card ──
+  todaysEdition: { te: 'ఈరోజు సంచిక', en: 'Today’s edition' },
+  todayPublished: { te: 'ఈరోజు సంచిక ప్రచురించబడింది', en: 'Today’s edition is live' },
+  todayPublishedDesc: { te: 'పాఠకులు ఇప్పుడు చదవగలరు. లింక్‌ను షేర్ చేయండి.', en: 'Readers can see it now. Share the link to reach more people.' },
+  todayMissing: { te: 'ఈరోజు సంచిక ఇంకా అప్లోడ్ కాలేదు', en: 'Today’s edition isn’t uploaded yet' },
+  todayMissingDesc: { te: 'PDF ఎంచుకోండి — శీర్షిక, తేదీ ఆటోమేటిక్‌గా నింపబడతాయి.', en: 'Pick the PDF — the title and date are filled in for you.' },
+  uploadTodayEdition: { te: 'ఈరోజు సంచిక అప్లోడ్', en: 'Upload today’s edition' },
+  shareWhatsApp: { te: 'వాట్సాప్', en: 'WhatsApp' },
+  uploadedAgo: { te: 'అప్లోడ్ చేసినది', en: 'Uploaded' },
+  addAnother: { te: 'మరో సంచిక జోడించు', en: 'Add another edition' },
+  addShort: { te: 'మరొకటి', en: 'Add more' },
+
+  // ── Stats ──
+  thisMonth: { te: 'ఈ నెల', en: 'This month' },
+  last30Days: { te: 'గత 30 రోజులు', en: 'Last 30 days' },
+  daysMissed: { te: 'రోజులు మిస్ అయ్యాయి', en: 'days missed' },
+  allCaughtUp: { te: 'ఏ రోజూ మిస్ కాలేదు', en: 'No days missed' },
+  website: { te: 'వెబ్‌సైట్', en: 'Website' },
+  online: { te: 'ఆన్‌లైన్', en: 'Online' },
+  allTime: { te: 'మొత్తం', en: 'All time' },
+
+  // ── Calendar strip ──
+  last14Days: { te: 'గత 14 రోజులు', en: 'Last 14 days' },
+  calendarHint: { te: 'ఖాళీ రోజుపై నొక్కి ఆ తేదీకి అప్లోడ్ చేయండి', en: 'Tap an empty day to upload for that date' },
+  legendPublished: { te: 'ప్రచురించబడింది', en: 'Published' },
+  legendMissing: { te: 'లేదు', en: 'Missing' },
+  today: { te: 'ఈరోజు', en: 'Today' },
+  yesterday: { te: 'నిన్న', en: 'Yesterday' },
+  tomorrow: { te: 'రేపు', en: 'Tomorrow' },
+
+  // ── Editions list ──
+  allEditions: { te: 'అన్ని సంచికలు', en: 'All editions' },
+  allMonths: { te: 'అన్ని నెలలు', en: 'All months' },
+  clearFilters: { te: 'ఫిల్టర్లు తొలగించు', en: 'Clear filters' },
+  showMore: { te: 'మరిన్ని చూపించు', en: 'Show more' },
+  moreActions: { te: 'మరిన్ని', en: 'More' },
+  open: { te: 'తెరువు', en: 'Open' },
+
+  // ── Upload (redesign) ──
+  step1: { te: 'PDF ఎంచుకోండి', en: 'Choose PDF' },
+  step2: { te: 'వివరాలు సరిచూడండి', en: 'Check details' },
+  tapToChoose: { te: 'PDF ఎంచుకోవడానికి నొక్కండి', en: 'Tap to choose the PDF' },
+  dropToUpload: { te: 'అప్లోడ్ చేయడానికి PDF ఇక్కడ వదలండి', en: 'Drop the PDF to upload' },
+  duplicateWarning: { te: 'ఈ తేదీకి ఇప్పటికే ఒక సంచిక ఉంది. కొనసాగితే మరొకటి జోడించబడుతుంది.', en: 'An edition already exists for this date. Continuing will add another one.' },
+  sendingFile: { te: 'ఫైల్ పంపుతోంది', en: 'Sending file' },
+  publishingToSite: { te: 'వెబ్‌సైట్‌లో ప్రచురిస్తోంది...', en: 'Publishing to website...' },
+  uploadSuccess: { te: 'సంచిక విజయవంతంగా ప్రచురించబడింది!', en: 'Edition published successfully!' },
+  uploadSavedLocal: { te: 'సంచిక సేవ్ అయింది (వెబ్‌సైట్ ఆఫ్‌లైన్ — లోకల్‌గా భద్రపరచబడింది)', en: 'Saved locally — the website is offline right now' },
+  uploadFailed: { te: 'అప్లోడ్ విఫలమైంది', en: 'Upload failed' },
+  largeFileNote: { te: 'పెద్ద ఫైల్ — అప్లోడ్‌కు కొంత సమయం పట్టవచ్చు', en: 'Large file — upload may take a little while' },
+  fileTooLarge: { te: 'ఫైల్ చాలా పెద్దది (గరిష్టం 100MB)', en: 'File is too large (max 100MB)' },
+
+  // ── Toasts / dialogs ──
+  linkCopied: { te: 'లింక్ కాపీ అయింది', en: 'Link copied' },
+  editionDeleted: { te: 'సంచిక తొలగించబడింది', en: 'Edition deleted' },
+  deleteFailed: { te: 'తొలగించడం విఫలమైంది', en: 'Could not delete' },
+  deleteTitle: { te: 'ఈ సంచికను తొలగించాలా?', en: 'Delete this edition?' },
+  deleteBody: { te: 'ఇది వెబ్‌సైట్ నుండి కూడా తొలగించబడుతుంది. దీన్ని రద్దు చేయలేరు.', en: 'It will also be removed from the website. This can’t be undone.' },
+  deleteAction: { te: 'అవును, తొలగించు', en: 'Yes, delete' },
+  deleting: { te: 'తొలగిస్తోంది...', en: 'Deleting...' },
+
+  // ── Viewer ──
+  fitWidth: { te: 'వెడల్పుకు సరిపోయేలా', en: 'Fit to width' },
 } as const;
 
 export type TranslationKey = keyof typeof translations;

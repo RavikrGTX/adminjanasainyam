@@ -1,205 +1,425 @@
 'use client';
 
-import React, { useState } from 'react';
-import { Eye, Download, Copy, Trash2, Search, LayoutGrid, List, Check, AlertCircle, Loader2, FileText } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Eye, Download, Link2, Trash2, Search, LayoutGrid, List, X, FileSearch, ChevronDown } from 'lucide-react';
 import { Edition } from '@/lib/types';
-import { formatTeluguDate, formatEnglishDate, formatBytes } from '@/lib/dateUtils';
+import { formatTeluguDate, formatEnglishDate, formatBytes, monthName, toLocalDateStr } from '@/lib/dateUtils';
 import { useLang } from '@/contexts/LanguageContext';
+import { useToast } from '@/components/ui/Toast';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { copyEditionLink, whatsappShareUrl } from '@/lib/share';
+import { EditionCover } from './EditionCover';
+import { WhatsAppIcon } from './icons/WhatsAppIcon';
 
 interface EditionsTableProps {
   editions: Edition[];
   onPreview: (edition: Edition) => void;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void> | void;
 }
+
+const PAGE_SIZE = 20;
 
 export function EditionsTable({ editions, onPreview, onRefresh }: EditionsTableProps) {
   const { t, lang } = useLang();
-  const [searchQuery, setSearchQuery] = useState('');
+  const { toast } = useToast();
+  const [query, setQuery] = useState('');
+  const [month, setMonth] = useState('');
   const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
-  const [copiedId, setCopiedId] = useState<string | number | null>(null);
-  const [deletingId, setDeletingId] = useState<string | number | null>(null);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [visible, setVisible] = useState(PAGE_SIZE);
+  const [pendingDelete, setPendingDelete] = useState<Edition | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
-  const fmtDate = (d: string) => lang === 'te' ? formatTeluguDate(d) : formatEnglishDate(d);
+  const todayStr = toLocalDateStr();
+  const fmtDate = (d: string) => (lang === 'te' ? formatTeluguDate(d) : formatEnglishDate(d));
 
-  const filteredEditions = editions.filter((e) => {
-    const q = searchQuery.toLowerCase();
-    return e.title.toLowerCase().includes(q) || e.date.includes(q) || (e.region && e.region.toLowerCase().includes(q)) || e.fileName.toLowerCase().includes(q);
-  });
+  const months = useMemo(() => {
+    const set = new Set(editions.map((e) => e.date.slice(0, 7)).filter((m) => /^\d{4}-\d{2}$/.test(m)));
+    return [...set].sort().reverse();
+  }, [editions]);
 
-  const handleCopyLink = (edition: Edition) => {
-    const fullUrl = edition.pdfUrl.startsWith('http') ? edition.pdfUrl : `${window.location.origin}${edition.pdfUrl}`;
-    navigator.clipboard.writeText(fullUrl);
-    setCopiedId(edition.id);
-    setTimeout(() => setCopiedId(null), 2000);
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return editions.filter((e) => {
+      if (month && !e.date.startsWith(month)) return false;
+      if (!q) return true;
+      return (
+        e.title.toLowerCase().includes(q) ||
+        e.date.includes(q) ||
+        fmtDate(e.date).toLowerCase().includes(q) ||
+        (e.region?.toLowerCase().includes(q) ?? false) ||
+        e.fileName.toLowerCase().includes(q)
+      );
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editions, query, month, lang]);
+
+  const shown = filtered.slice(0, visible);
+  const hasFilters = Boolean(query || month);
+
+  const handleCopy = async (edition: Edition) => {
+    const ok = await copyEditionLink(edition);
+    toast(ok ? t('linkCopied') : t('uploadFailed'), ok ? 'success' : 'error');
   };
 
-  const handleDelete = async (edition: Edition) => {
-    if (!confirm(`${t('deleteConfirm')}\n\n"${edition.title}"`)) return;
-    setDeletingId(edition.id);
-    setDeleteError(null);
+  const confirmDelete = async () => {
+    if (!pendingDelete) return;
+    setDeleting(true);
     try {
-      const res = await fetch(`/api/editions/${edition.id}`, { method: 'DELETE' });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Delete failed');
-      onRefresh();
+      const res = await fetch(`/api/editions/${encodeURIComponent(String(pendingDelete.id))}`, { method: 'DELETE' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || t('deleteFailed'));
+      toast(t('editionDeleted'));
+      setPendingDelete(null);
+      await onRefresh();
     } catch (err: unknown) {
-      setDeleteError(err instanceof Error ? err.message : 'Delete failed');
+      toast(err instanceof Error ? err.message : t('deleteFailed'), 'error');
     } finally {
-      setDeletingId(null);
+      setDeleting(false);
     }
   };
 
+  const actions = { onPreview, onCopy: handleCopy, onDelete: setPendingDelete, fmtDate };
+
   return (
-    <div className="bg-white rounded-2xl p-6 shadow-sm border border-slate-200">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-slate-100">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-            {t('publishedEditions')}
-            <span className="text-xs font-normal px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600">{filteredEditions.length}</span>
-          </h2>
-        </div>
-        <div className="flex items-center gap-3">
-          <div className="relative flex-1 md:w-64">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)}
+    <section className="rounded-2xl bg-white ring-1 ring-slate-200/80 shadow-sm">
+      {/* Toolbar */}
+      <div className="p-4 sm:p-5 border-b border-slate-100 space-y-3 sm:space-y-0 sm:flex sm:items-center sm:justify-between sm:gap-4">
+        <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+          {t('allEditions')}
+          <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 tabular-nums">
+            {filtered.length}
+          </span>
+        </h2>
+
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1 sm:w-64">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setVisible(PAGE_SIZE);
+              }}
               placeholder={t('searchPlaceholder')}
-              className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-[#0f2b5c] focus:bg-white"
+              className="w-full h-10 pl-9 pr-3 rounded-xl bg-slate-50 ring-1 ring-slate-200 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-navy focus:bg-white transition"
             />
           </div>
-          <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200">
-            <button onClick={() => setViewMode('table')}
-              className={`p-1.5 rounded-lg text-xs transition-colors ${viewMode === 'table' ? 'bg-white shadow text-slate-900' : 'text-slate-500 hover:text-slate-900'}`}>
-              <List className="w-4 h-4" />
-            </button>
-            <button onClick={() => setViewMode('grid')}
-              className={`p-1.5 rounded-lg text-xs transition-colors ${viewMode === 'grid' ? 'bg-white shadow text-slate-900' : 'text-slate-500 hover:text-slate-900'}`}>
-              <LayoutGrid className="w-4 h-4" />
-            </button>
+
+          <div className="relative">
+            <select
+              value={month}
+              onChange={(e) => {
+                setMonth(e.target.value);
+                setVisible(PAGE_SIZE);
+              }}
+              aria-label={t('allMonths')}
+              className="appearance-none h-10 pl-3 pr-8 rounded-xl bg-slate-50 ring-1 ring-slate-200 text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-navy max-w-[9.5rem] sm:max-w-none"
+            >
+              <option value="">{t('allMonths')}</option>
+              {months.map((m) => {
+                const [y, mm] = m.split('-').map(Number);
+                return (
+                  <option key={m} value={m}>
+                    {monthName(mm - 1, lang)} {y}
+                  </option>
+                );
+              })}
+            </select>
+            <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          </div>
+
+          <div className="hidden lg:flex items-center bg-slate-100 p-1 rounded-xl">
+            {(['table', 'grid'] as const).map((mode) => (
+              <button
+                key={mode}
+                onClick={() => setViewMode(mode)}
+                aria-label={mode}
+                aria-pressed={viewMode === mode}
+                className={`p-1.5 rounded-lg transition-colors ${
+                  viewMode === mode ? 'bg-white shadow-sm text-slate-900' : 'text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                {mode === 'table' ? <List className="w-4 h-4" /> : <LayoutGrid className="w-4 h-4" />}
+              </button>
+            ))}
           </div>
         </div>
       </div>
 
-      {deleteError && (
-        <div className="my-4 p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 shrink-0" /><span>{deleteError}</span>
+      {/* Empty state */}
+      {filtered.length === 0 && (
+        <div className="text-center py-16 px-6">
+          <div className="w-14 h-14 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-4">
+            <FileSearch className="w-7 h-7" />
+          </div>
+          <h3 className="text-sm font-bold text-slate-800">{t('noResults')}</h3>
+          <p className="text-sm text-slate-500 mt-1">{hasFilters ? t('noResultsDesc') : t('noEditionsDesc')}</p>
+          {hasFilters && (
+            <button
+              onClick={() => {
+                setQuery('');
+                setMonth('');
+              }}
+              className="mt-4 inline-flex items-center gap-1.5 h-9 px-4 rounded-lg text-sm font-semibold text-navy bg-slate-100 hover:bg-slate-200"
+            >
+              <X className="w-4 h-4" />
+              {t('clearFilters')}
+            </button>
+          )}
         </div>
       )}
 
-      {/* Empty */}
-      {filteredEditions.length === 0 && (
-        <div className="text-center py-16">
-          <FileText className="w-12 h-12 mx-auto text-slate-300 mb-3" />
-          <h3 className="text-sm font-bold text-slate-700">{t('noResults')}</h3>
-          <p className="text-xs text-slate-400 mt-1">{searchQuery ? t('noResultsDesc') : t('noEditionsDesc')}</p>
-        </div>
-      )}
-
-      {/* TABLE VIEW */}
-      {viewMode === 'table' && filteredEditions.length > 0 && (
-        <div className="overflow-x-auto mt-4">
-          <table className="w-full text-left">
-            <thead>
-              <tr className="border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                <th className="py-3 px-3">{t('preview')}</th>
-                <th className="py-3 px-3">{t('title')}</th>
-                <th className="py-3 px-3">{t('pubDateCol')}</th>
-                <th className="py-3 px-3">{t('sizeCol')}</th>
-                <th className="py-3 px-3 text-right">{t('actions')}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 text-sm">
-              {filteredEditions.map((edition) => (
-                <tr key={edition.id} className="hover:bg-blue-50/30 transition-colors group">
-                  <td className="py-3 px-3 w-20">
-                    <div onClick={() => onPreview(edition)}
-                      className="w-14 h-18 rounded-lg border border-slate-200 bg-slate-50 overflow-hidden cursor-pointer relative hover:border-[#0f2b5c] transition-all">
-                      {edition.thumbnailUrl ? (
-                        <img src={edition.thumbnailUrl} alt={edition.title} className="w-full h-full object-cover" />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center bg-blue-50 text-[#0f2b5c] p-2">
-                          <FileText className="w-6 h-6" />
-                        </div>
-                      )}
-                    </div>
-                  </td>
-                  <td className="py-3 px-3 max-w-xs">
-                    <p onClick={() => onPreview(edition)} className="font-bold text-slate-900 group-hover:text-[#0f2b5c] cursor-pointer line-clamp-1">{edition.title}</p>
-                    <span className="text-[11px] text-slate-500">{edition.fileName}</span>
-                  </td>
-                  <td className="py-3 px-3 whitespace-nowrap">
-                    <p className="font-semibold text-slate-800 text-xs">{fmtDate(edition.date)}</p>
-                  </td>
-                  <td className="py-3 px-3 whitespace-nowrap text-xs text-slate-600">
-                    <span className="font-semibold">{formatBytes(edition.fileSize)}</span>
-                    {edition.pageCount && <span className="block text-[11px] text-slate-400">{edition.pageCount} {t('pages')}</span>}
-                  </td>
-                  <td className="py-3 px-3 text-right whitespace-nowrap">
-                    <div className="flex items-center justify-end gap-1">
-                      <button onClick={() => onPreview(edition)} className="p-2 text-slate-500 hover:text-[#0f2b5c] hover:bg-blue-50 rounded-lg transition-colors" title={t('preview')}>
-                        <Eye className="w-4 h-4" />
-                      </button>
-                      <a href={edition.pdfUrl} target="_blank" rel="noopener noreferrer" download={edition.fileName}
-                        className="p-2 text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors" title={t('download')}>
-                        <Download className="w-4 h-4" />
-                      </a>
-                      <button onClick={() => handleCopyLink(edition)} className="p-2 text-slate-500 hover:text-purple-700 hover:bg-purple-50 rounded-lg transition-colors" title={t('copyLink')}>
-                        {copiedId === edition.id ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
-                      </button>
-                      <button onClick={() => handleDelete(edition)} disabled={deletingId === edition.id}
-                        className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors disabled:opacity-50" title={t('deleteEdition')}>
-                        {deletingId === edition.id ? <Loader2 className="w-4 h-4 animate-spin text-rose-600" /> : <Trash2 className="w-4 h-4" />}
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {/* GRID VIEW */}
-      {viewMode === 'grid' && filteredEditions.length > 0 && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 mt-4">
-          {filteredEditions.map((edition) => (
-            <div key={edition.id} className="bg-slate-50 rounded-xl border border-slate-200 overflow-hidden flex flex-col group hover:shadow-md hover:border-[#0f2b5c] transition-all">
-              <div onClick={() => onPreview(edition)} className="relative aspect-[3/4] bg-slate-200 cursor-pointer overflow-hidden">
-                {edition.thumbnailUrl ? (
-                  <img src={edition.thumbnailUrl} alt={edition.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
-                ) : (
-                  <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-b from-blue-50 to-blue-100 text-[#0f2b5c]">
-                    <FileText className="w-10 h-10 mb-2" /><span className="text-xs font-bold uppercase">PDF</span>
-                  </div>
-                )}
-                <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                  <span className="flex items-center gap-1 bg-[#c9182b] text-white text-xs font-bold px-3 py-1.5 rounded-lg"><Eye className="w-4 h-4" /> {t('view')}</span>
-                </div>
-              </div>
-              <div className="p-3 flex-1 flex flex-col justify-between">
-                <div>
-                  <h3 onClick={() => onPreview(edition)} className="font-bold text-sm text-slate-900 group-hover:text-[#0f2b5c] line-clamp-1 cursor-pointer">{edition.title}</h3>
-                  <p className="text-[11px] text-slate-500 mt-1">{fmtDate(edition.date)} • {formatBytes(edition.fileSize)}</p>
-                </div>
-                <div className="flex items-center justify-between pt-2 mt-2 border-t border-slate-200 text-xs">
-                  <button onClick={() => handleCopyLink(edition)} className="text-slate-600 hover:text-[#0f2b5c]">
-                    {copiedId === edition.id ? <span className="text-emerald-600 font-bold">{t('copied')}</span> : <span className="flex items-center gap-0.5"><Copy className="w-3 h-3" /> {t('copyLink')}</span>}
+      {filtered.length > 0 && (
+        <>
+          {/* Phone + tablet: card list */}
+          <ul className="lg:hidden divide-y divide-slate-100 md:divide-y-0 md:grid md:grid-cols-2 md:gap-3 md:p-4">
+            {shown.map((e) => (
+              <li key={e.id} className="p-4 md:rounded-xl md:ring-1 md:ring-slate-200">
+                <div className="flex gap-3">
+                  <button
+                    onClick={() => onPreview(e)}
+                    className="w-14 aspect-[3/4] rounded-lg overflow-hidden ring-1 ring-slate-200 shrink-0 relative"
+                    aria-label={t('preview')}
+                  >
+                    <EditionCover edition={e} />
                   </button>
-                  <div className="flex items-center gap-1">
-                    <a href={edition.pdfUrl} target="_blank" rel="noopener noreferrer" download={edition.fileName}
-                      className="p-1.5 text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg"><Download className="w-3.5 h-3.5" /></a>
-                    <button onClick={() => handleDelete(edition)} disabled={deletingId === edition.id}
-                      className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg disabled:opacity-50">
-                      {deletingId === edition.id ? <Loader2 className="w-3.5 h-3.5 animate-spin text-rose-600" /> : <Trash2 className="w-3.5 h-3.5" />}
+                  <div className="min-w-0 flex-1">
+                    <button onClick={() => onPreview(e)} className="text-left">
+                      <p className="text-sm font-bold text-slate-900 line-clamp-2 leading-snug">{e.title}</p>
                     </button>
+                    <p className="text-xs text-slate-500 mt-1 flex items-center gap-1.5 flex-wrap">
+                      {e.date === todayStr && <TodayBadge />}
+                      <span>{fmtDate(e.date)}</span>
+                    </p>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      {formatBytes(e.fileSize)}
+                      {e.pageCount ? ` · ${e.pageCount} ${t('pages')}` : ''}
+                    </p>
                   </div>
                 </div>
-              </div>
+                <div className="mt-3 flex items-center gap-1.5">
+                  <button
+                    onClick={() => onPreview(e)}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 h-10 rounded-xl bg-navy text-white text-sm font-semibold"
+                  >
+                    <Eye className="w-4 h-4" /> {t('open')}
+                  </button>
+                  <IconLink href={whatsappShareUrl(e, fmtDate(e.date))} label={t('shareWhatsApp')} className="text-[#1aa851] bg-emerald-50">
+                    <WhatsAppIcon className="w-[18px] h-[18px]" />
+                  </IconLink>
+                  <IconBtn onClick={() => handleCopy(e)} label={t('copyLink')} className="bg-slate-100 text-slate-700">
+                    <Link2 className="w-[18px] h-[18px]" />
+                  </IconBtn>
+                  <IconLink href={e.pdfUrl} download={e.fileName} label={t('download')} className="bg-slate-100 text-slate-700">
+                    <Download className="w-[18px] h-[18px]" />
+                  </IconLink>
+                  <IconBtn onClick={() => setPendingDelete(e)} label={t('deleteEdition')} className="bg-rose-50 text-rose-600">
+                    <Trash2 className="w-[18px] h-[18px]" />
+                  </IconBtn>
+                </div>
+              </li>
+            ))}
+          </ul>
+
+          {/* Desktop: table */}
+          {viewMode === 'table' && (
+            <div className="hidden lg:block overflow-x-auto">
+              <table className="w-full text-left">
+                <thead>
+                  <tr className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider bg-slate-50/70">
+                    <th className="py-3 pl-5 pr-3 font-semibold">{t('title')}</th>
+                    <th className="py-3 px-3 font-semibold">{t('pubDateCol')}</th>
+                    <th className="py-3 px-3 font-semibold">{t('sizeCol')}</th>
+                    <th className="py-3 pl-3 pr-5 font-semibold text-right">{t('actions')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {shown.map((e) => (
+                    <tr key={e.id} className="group hover:bg-slate-50/80 transition-colors">
+                      <td className="py-3 pl-5 pr-3">
+                        <button onClick={() => onPreview(e)} className="flex items-center gap-3.5 text-left min-w-0">
+                          <span className="relative w-10 aspect-[3/4] rounded-md overflow-hidden ring-1 ring-slate-200 shrink-0 group-hover:ring-navy/40 transition">
+                            <EditionCover edition={e} />
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block text-sm font-semibold text-slate-900 group-hover:text-navy line-clamp-1">{e.title}</span>
+                            <span className="block text-xs text-slate-400 truncate max-w-xs">{e.region || e.fileName}</span>
+                          </span>
+                        </button>
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <span className="flex items-center gap-2 text-sm text-slate-700">
+                          {fmtDate(e.date)}
+                          {e.date === todayStr && <TodayBadge />}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap text-sm text-slate-600 tabular-nums">
+                        {formatBytes(e.fileSize)}
+                        {e.pageCount ? <span className="block text-xs text-slate-400">{e.pageCount} {t('pages')}</span> : null}
+                      </td>
+                      <td className="py-3 pl-3 pr-5">
+                        <RowActions edition={e} {...actions} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-          ))}
-        </div>
+          )}
+
+          {/* Desktop: grid */}
+          {viewMode === 'grid' && (
+            <div className="hidden lg:grid grid-cols-4 xl:grid-cols-5 gap-4 p-5">
+              {shown.map((e) => (
+                <div key={e.id} className="group rounded-xl ring-1 ring-slate-200 overflow-hidden bg-white hover:shadow-lg hover:ring-navy/30 transition-all flex flex-col">
+                  <button onClick={() => onPreview(e)} className="relative aspect-[3/4] bg-slate-100 overflow-hidden">
+                    <EditionCover edition={e} size="lg" className="group-hover:scale-[1.03] transition-transform duration-300" />
+                    {e.date === todayStr && (
+                      <span className="absolute top-2 left-2">
+                        <TodayBadge />
+                      </span>
+                    )}
+                  </button>
+                  <div className="p-3 flex-1 flex flex-col">
+                    <p className="text-sm font-semibold text-slate-900 line-clamp-1">{e.title}</p>
+                    <p className="text-xs text-slate-500 mt-0.5">{fmtDate(e.date)}</p>
+                    <div className="mt-2 pt-2 border-t border-slate-100">
+                      <RowActions edition={e} {...actions} compact />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {visible < filtered.length && (
+            <div className="p-4 border-t border-slate-100 text-center">
+              <button
+                onClick={() => setVisible((v) => v + PAGE_SIZE)}
+                className="h-10 px-5 rounded-xl text-sm font-semibold text-navy bg-slate-100 hover:bg-slate-200 transition-colors"
+              >
+                {t('showMore')} ({filtered.length - visible})
+              </button>
+            </div>
+          )}
+        </>
       )}
+
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        title={t('deleteTitle')}
+        description={
+          <>
+            <span className="block font-semibold text-slate-800 mb-1">{pendingDelete?.title}</span>
+            {t('deleteBody')}
+          </>
+        }
+        confirmLabel={t('deleteAction')}
+        cancelLabel={t('cancel')}
+        busyLabel={t('deleting')}
+        busy={deleting}
+        onConfirm={confirmDelete}
+        onCancel={() => setPendingDelete(null)}
+      />
+    </section>
+  );
+}
+
+function TodayBadge() {
+  const { t } = useLang();
+  return (
+    <span className="inline-flex items-center rounded-md bg-brand px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+      {t('today')}
+    </span>
+  );
+}
+
+function RowActions({
+  edition,
+  onPreview,
+  onCopy,
+  onDelete,
+  fmtDate,
+  compact = false,
+}: {
+  edition: Edition;
+  onPreview: (e: Edition) => void;
+  onCopy: (e: Edition) => void;
+  onDelete: (e: Edition) => void;
+  fmtDate: (d: string) => string;
+  compact?: boolean;
+}) {
+  const { t } = useLang();
+  const btn = 'p-2 rounded-lg transition-colors';
+  return (
+    <div className={`flex items-center gap-0.5 ${compact ? 'justify-between' : 'justify-end'}`}>
+      <button onClick={() => onPreview(edition)} className={`${btn} text-slate-500 hover:text-navy hover:bg-sky-50`} title={t('preview')} aria-label={t('preview')}>
+        <Eye className="w-4 h-4" />
+      </button>
+      <a
+        href={whatsappShareUrl(edition, fmtDate(edition.date))}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={`${btn} text-slate-500 hover:text-[#1aa851] hover:bg-emerald-50`}
+        title={t('shareWhatsApp')}
+        aria-label={t('shareWhatsApp')}
+      >
+        <WhatsAppIcon className="w-4 h-4" />
+      </a>
+      <button onClick={() => onCopy(edition)} className={`${btn} text-slate-500 hover:text-violet-700 hover:bg-violet-50`} title={t('copyLink')} aria-label={t('copyLink')}>
+        <Link2 className="w-4 h-4" />
+      </button>
+      <a
+        href={edition.pdfUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        download={edition.fileName}
+        className={`${btn} text-slate-500 hover:text-emerald-700 hover:bg-emerald-50`}
+        title={t('download')}
+        aria-label={t('download')}
+      >
+        <Download className="w-4 h-4" />
+      </a>
+      <button onClick={() => onDelete(edition)} className={`${btn} text-slate-400 hover:text-rose-600 hover:bg-rose-50`} title={t('deleteEdition')} aria-label={t('deleteEdition')}>
+        <Trash2 className="w-4 h-4" />
+      </button>
     </div>
+  );
+}
+
+function IconBtn({ onClick, label, className, children }: { onClick: () => void; label: string; className: string; children: React.ReactNode }) {
+  return (
+    <button onClick={onClick} aria-label={label} title={label} className={`w-10 h-10 rounded-xl inline-flex items-center justify-center shrink-0 ${className}`}>
+      {children}
+    </button>
+  );
+}
+
+function IconLink({
+  href,
+  label,
+  className,
+  download,
+  children,
+}: {
+  href: string;
+  label: string;
+  className: string;
+  download?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      download={download}
+      aria-label={label}
+      title={label}
+      className={`w-10 h-10 rounded-xl inline-flex items-center justify-center shrink-0 ${className}`}
+    >
+      {children}
+    </a>
   );
 }

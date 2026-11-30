@@ -117,7 +117,7 @@ export async function createEdition({
   ensureDirectories();
 
   // Try WordPress upload first
-  const wpResult = await uploadToWordPress(fileBuffer, fileName, title);
+  const wpResult = await uploadToWordPress(fileBuffer, fileName, title, { date, region, pageCount });
   if (wpResult) {
     const finalEdition: Edition = {
       ...wpResult,

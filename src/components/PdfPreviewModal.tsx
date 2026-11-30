@@ -1,23 +1,14 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import {
-  X,
-  ChevronLeft,
-  ChevronRight,
-  ZoomIn,
-  ZoomOut,
-  Maximize2,
-  Minimize2,
-  Download,
-  Loader2,
-  Share2,
-  Check,
-} from 'lucide-react';
+import { X, ChevronLeft, ChevronRight, ZoomIn, ZoomOut, Maximize2, Minimize2, Download, Loader2, Link2, MoveHorizontal } from 'lucide-react';
 import { Edition } from '@/lib/types';
 import { formatTeluguDate, formatEnglishDate } from '@/lib/dateUtils';
 import { getPdfJs } from '@/lib/pdfClient';
 import { useLang } from '@/contexts/LanguageContext';
+import { useToast } from '@/components/ui/Toast';
+import { copyEditionLink, whatsappShareUrl } from '@/lib/share';
+import { WhatsAppIcon } from './icons/WhatsAppIcon';
 
 interface PdfPreviewModalProps {
   edition: Edition | null;
@@ -25,317 +16,323 @@ interface PdfPreviewModalProps {
   onClose: () => void;
 }
 
+const MIN_SCALE = 0.4;
+const MAX_SCALE = 3;
+
 export function PdfPreviewModal({ edition, isOpen, onClose }: PdfPreviewModalProps) {
   const { t, lang } = useLang();
-  const [numPages, setNumPages] = useState<number>(0);
-  const [currentPage, setCurrentPage] = useState<number>(1);
-  const [scale, setScale] = useState<number>(1.2);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
-  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
-  const [copied, setCopied] = useState<boolean>(false);
+  const { toast } = useToast();
+  const [numPages, setNumPages] = useState(0);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageInput, setPageInput] = useState('1');
+  const [scale, setScale] = useState(1);
+  const [isLoading, setIsLoading] = useState(true);
+  const [hasError, setHasError] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const pdfDocRef = useRef<any>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const renderTaskRef = useRef<any>(null);
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
 
-  const fmtDate = (d: string) =>
-    lang === 'te' ? formatTeluguDate(d) : formatEnglishDate(d);
+  const fmtDate = (d: string) => (lang === 'te' ? formatTeluguDate(d) : formatEnglishDate(d));
 
-  // Load PDF Document
+  /** Scale at which page 1 exactly fills the available width (capped for big screens). */
+  const computeFitScale = useCallback(async () => {
+    const doc = pdfDocRef.current;
+    const box = scrollRef.current;
+    if (!doc || !box) return 1;
+    const page = await doc.getPage(1);
+    const vp = page.getViewport({ scale: 1 });
+    const pad = window.innerWidth < 640 ? 16 : 64;
+    const fit = (box.clientWidth - pad) / vp.width;
+    return Math.max(MIN_SCALE, Math.min(fit, 1.6));
+  }, []);
+
+  // Load document
   useEffect(() => {
     if (!isOpen || !edition) return;
-
-    let isCancelled = false;
+    let cancelled = false;
     setIsLoading(true);
-    setError(null);
+    setHasError(false);
     setCurrentPage(1);
+    setPageInput('1');
+    setNumPages(0);
 
-    const loadPdf = async () => {
+    (async () => {
       try {
         const pdfjs = await getPdfJs();
-        // Route through proxy to ensure CORS headers
-        const proxyUrl = `/api/pdf-proxy?url=${encodeURIComponent(edition.pdfUrl)}`;
-
-        const loadingTask = pdfjs.getDocument({
-          url: proxyUrl,
+        const doc = await pdfjs.getDocument({
+          url: `/api/pdf-proxy?url=${encodeURIComponent(edition.pdfUrl)}`,
           withCredentials: false,
-        });
-
-        const doc = await loadingTask.promise;
-        if (isCancelled) return;
-
+        }).promise;
+        if (cancelled) {
+          doc.destroy?.();
+          return;
+        }
         pdfDocRef.current = doc;
         setNumPages(doc.numPages);
+        setScale(await computeFitScale());
         setIsLoading(false);
-      } catch (err: unknown) {
-        if (isCancelled) return;
+      } catch (err) {
+        if (cancelled) return;
         console.error('Failed to load PDF in viewer:', err);
-        setError(t('pdfError'));
+        setHasError(true);
         setIsLoading(false);
       }
-    };
-
-    loadPdf();
+    })();
 
     return () => {
-      isCancelled = true;
-      if (pdfDocRef.current) {
-        pdfDocRef.current.destroy?.();
-        pdfDocRef.current = null;
-      }
+      cancelled = true;
+      renderTaskRef.current?.cancel?.();
+      pdfDocRef.current?.destroy?.();
+      pdfDocRef.current = null;
     };
-  }, [isOpen, edition, t]);
+  }, [isOpen, edition, computeFitScale]);
 
-  // Render Page to Canvas
   const renderPage = useCallback(
     async (pageNum: number) => {
       if (!pdfDocRef.current || !canvasRef.current) return;
-
       try {
-        if (renderTaskRef.current) {
-          renderTaskRef.current.cancel();
-        }
-
+        renderTaskRef.current?.cancel();
         const page = await pdfDocRef.current.getPage(pageNum);
         const viewport = page.getViewport({ scale });
         const canvas = canvasRef.current;
-        const context = canvas.getContext('2d');
-
-        if (!context) return;
-
-        // Handle high DPI displays
-        const outputScale = window.devicePixelRatio || 1;
-        canvas.width = Math.floor(viewport.width * outputScale);
-        canvas.height = Math.floor(viewport.height * outputScale);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+        canvas.width = Math.floor(viewport.width * dpr);
+        canvas.height = Math.floor(viewport.height * dpr);
         canvas.style.width = `${Math.floor(viewport.width)}px`;
         canvas.style.height = `${Math.floor(viewport.height)}px`;
-
-        const transform = outputScale !== 1 ? [outputScale, 0, 0, outputScale, 0, 0] : null;
-
-        const renderContext = {
-          canvasContext: context,
-          transform: transform || undefined,
-          viewport: viewport,
-        };
-
-        const renderTask = page.render(renderContext);
-        renderTaskRef.current = renderTask;
-        await renderTask.promise;
+        const task = page.render({
+          canvasContext: ctx,
+          viewport,
+          transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
+        });
+        renderTaskRef.current = task;
+        await task.promise;
       } catch (err: unknown) {
-        if ((err as { name?: string })?.name !== 'RenderingCancelledException') {
-          console.warn('Canvas render error:', err);
-        }
+        if ((err as { name?: string })?.name !== 'RenderingCancelledException') console.warn('Canvas render error:', err);
       }
     },
     [scale]
   );
 
   useEffect(() => {
-    if (!isLoading && pdfDocRef.current && numPages > 0) {
+    if (!isLoading && numPages > 0) {
       renderPage(currentPage);
+      scrollRef.current?.scrollTo({ top: 0 });
     }
-  }, [isLoading, currentPage, scale, numPages, renderPage]);
+  }, [isLoading, currentPage, numPages, renderPage]);
 
-  // Keyboard navigation
+  useEffect(() => setPageInput(String(currentPage)), [currentPage]);
+
+  const goTo = useCallback((p: number) => setCurrentPage(Math.min(Math.max(p, 1), numPages || 1)), [numPages]);
+
+  // Keyboard + scroll lock
   useEffect(() => {
     if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowRight' || e.key === 'PageDown') {
-        setCurrentPage((prev) => Math.min(prev + 1, numPages || 1));
-      } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
-        setCurrentPage((prev) => Math.max(prev - 1, 1));
-      } else if (e.key === 'Escape') {
-        onClose();
-      }
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+      if (e.key === 'ArrowRight' || e.key === 'PageDown') setCurrentPage((p) => Math.min(p + 1, numPages || 1));
+      else if (e.key === 'ArrowLeft' || e.key === 'PageUp') setCurrentPage((p) => Math.max(p - 1, 1));
+      else if (e.key === '+' || e.key === '=') setScale((s) => Math.min(MAX_SCALE, s + 0.2));
+      else if (e.key === '-') setScale((s) => Math.max(MIN_SCALE, s - 0.2));
+      else if (e.key === 'Escape' && !document.fullscreenElement) onClose();
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    window.addEventListener('keydown', onKey);
+    document.addEventListener('fullscreenchange', onFs);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.removeEventListener('fullscreenchange', onFs);
+      document.body.style.overflow = prev;
+    };
   }, [isOpen, numPages, onClose]);
 
   if (!isOpen || !edition) return null;
 
   const toggleFullscreen = () => {
-    if (!containerRef.current) return;
-    if (!document.fullscreenElement) {
-      containerRef.current.requestFullscreen?.().then(() => setIsFullscreen(true)).catch(() => {});
-    } else {
-      document.exitFullscreen?.().then(() => setIsFullscreen(false)).catch(() => {});
-    }
+    if (!document.fullscreenElement) rootRef.current?.requestFullscreen?.().catch(() => {});
+    else document.exitFullscreen?.().catch(() => {});
   };
 
-  const handleCopyLink = () => {
-    const fullUrl = edition.pdfUrl.startsWith('http')
-      ? edition.pdfUrl
-      : `${window.location.origin}${edition.pdfUrl}`;
-    navigator.clipboard.writeText(fullUrl);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const onCopy = async () => {
+    const ok = await copyEditionLink(edition);
+    toast(ok ? t('linkCopied') : t('uploadFailed'), ok ? 'success' : 'error');
   };
+
+  // Swipe between pages on touch screens (only when the page isn't wider than the screen).
+  const onTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length !== 1) return;
+    touchStart.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  };
+  const onTouchEnd = (e: React.TouchEvent) => {
+    const start = touchStart.current;
+    touchStart.current = null;
+    const box = scrollRef.current;
+    if (!start || !box || box.scrollWidth > box.clientWidth + 4) return;
+    const dx = e.changedTouches[0].clientX - start.x;
+    const dy = e.changedTouches[0].clientY - start.y;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) goTo(currentPage + (dx < 0 ? 1 : -1));
+  };
+
+  const tb = 'h-10 w-10 items-center justify-center rounded-xl text-slate-300 hover:text-white hover:bg-white/10 transition-colors';
 
   return (
-    <div
-      ref={containerRef}
-      className="fixed inset-0 z-50 flex flex-col bg-slate-950/90 backdrop-blur-md animate-fade-in text-white"
-    >
-      {/* Top Reader Bar */}
-      <div className="h-16 px-4 bg-[#0f2b5c] border-b border-[#1b3d7d] flex items-center justify-between shadow-lg shrink-0">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="hidden sm:block">
-            <span className="bg-[#c9182b] text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded text-white">
-              {t('reader')}
-            </span>
-          </div>
-          <div className="min-w-0">
-            <h3 className="text-sm sm:text-base font-bold font-serif-telugu truncate text-white">
-              {edition.title}
-            </h3>
-            <p className="text-[11px] text-blue-200 truncate">
-              {fmtDate(edition.date)} • {edition.region || (lang === 'te' ? 'ప్రధాన సంచిక' : 'Main Edition')}
-            </p>
-          </div>
+    <div ref={rootRef} className="fixed inset-0 z-50 flex flex-col bg-slate-950 text-white animate-fade-in">
+      {/* Top bar */}
+      <div className="shrink-0 flex items-center gap-2 h-16 px-2 sm:px-4 bg-slate-900 border-b border-white/5">
+        <button onClick={onClose} className={`${tb} inline-flex`} aria-label={t('close')} title={t('close')}>
+          <X className="w-5 h-5" />
+        </button>
+        <div className="min-w-0 flex-1">
+          <h3 className="text-sm sm:text-base font-semibold truncate font-sans-telugu">{edition.title}</h3>
+          <p className="text-[11px] sm:text-xs text-slate-400 truncate">
+            {fmtDate(edition.date)}
+            {numPages > 0 && ` · ${numPages} ${t('pages')}`}
+          </p>
         </div>
 
-        {/* Toolbar Controls */}
-        <div className="flex items-center gap-1.5 sm:gap-2">
-          {/* Zoom controls */}
-          <div className="flex items-center bg-white/10 rounded-lg p-0.5 border border-white/10">
-            <button
-              onClick={() => setScale((s) => Math.max(0.6, s - 0.2))}
-              className="p-1.5 hover:bg-white/15 rounded text-blue-200 hover:text-white transition-colors cursor-pointer"
-              title="Zoom out"
-            >
-              <ZoomOut className="w-4 h-4" />
-            </button>
-            <span className="text-[11px] font-semibold px-2 text-white min-w-[45px] text-center">
-              {Math.round(scale * 100)}%
-            </span>
-            <button
-              onClick={() => setScale((s) => Math.min(2.5, s + 0.2))}
-              className="p-1.5 hover:bg-white/15 rounded text-blue-200 hover:text-white transition-colors cursor-pointer"
-              title="Zoom in"
-            >
-              <ZoomIn className="w-4 h-4" />
-            </button>
-          </div>
-
-          {/* Copy Link */}
-          <button
-            onClick={handleCopyLink}
-            className="hidden sm:flex items-center gap-1 bg-white/10 hover:bg-white/15 text-white px-2.5 py-1.5 rounded-lg text-xs border border-white/10 transition-colors cursor-pointer"
-            title="Copy PDF link"
+        <div className="flex items-center gap-1">
+          <a
+            href={whatsappShareUrl(edition, fmtDate(edition.date))}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`${tb} inline-flex hover:text-[#25D366]!`}
+            aria-label={t('shareWhatsApp')}
+            title={t('shareWhatsApp')}
           >
-            {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Share2 className="w-3.5 h-3.5" />}
-            <span className="text-[11px]">{copied ? t('copied') : t('share')}</span>
+            <WhatsAppIcon className="w-[18px] h-[18px]" />
+          </a>
+          <button onClick={onCopy} className={`${tb} hidden min-[420px]:inline-flex`} aria-label={t('copyLink')} title={t('copyLink')}>
+            <Link2 className="w-[18px] h-[18px]" />
           </button>
-
-          {/* Direct Download */}
+          <button onClick={toggleFullscreen} className={`${tb} hidden sm:inline-flex`} aria-label="Fullscreen" title="Fullscreen">
+            {isFullscreen ? <Minimize2 className="w-[18px] h-[18px]" /> : <Maximize2 className="w-[18px] h-[18px]" />}
+          </button>
           <a
             href={edition.pdfUrl}
             target="_blank"
             rel="noopener noreferrer"
             download={edition.fileName || 'janasainyam-edition.pdf'}
-            className="flex items-center gap-1 bg-[#c9182b] hover:bg-[#a51322] text-white px-3 py-1.5 rounded-lg text-xs font-semibold shadow-sm transition-colors cursor-pointer"
-            title="Download PDF"
+            className="ml-1 h-10 px-3 sm:px-4 inline-flex items-center gap-2 rounded-xl bg-brand hover:bg-brand-dark text-sm font-semibold transition-colors"
           >
-            <Download className="w-3.5 h-3.5" />
-            <span className="hidden md:inline text-[11px]">{t('download')}</span>
+            <Download className="w-4 h-4" />
+            <span className="hidden md:inline">{t('download')}</span>
           </a>
-
-          {/* Fullscreen toggle */}
-          <button
-            onClick={toggleFullscreen}
-            className="p-2 text-blue-200 hover:text-white hover:bg-white/10 rounded-lg transition-colors cursor-pointer"
-            title="Fullscreen"
-          >
-            {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-          </button>
-
-          {/* Close button */}
-          <button
-            onClick={onClose}
-            className="p-2 text-white hover:bg-rose-600 rounded-lg transition-colors ml-1 cursor-pointer"
-            title={t('close')}
-          >
-            <X className="w-5 h-5" />
-          </button>
         </div>
       </div>
 
-      {/* Main Canvas Scroll Area */}
-      <div className="flex-1 overflow-auto flex items-start justify-center p-4 sm:p-8 bg-slate-900/90 relative">
+      {/* Page area */}
+      <div
+        ref={scrollRef}
+        onTouchStart={onTouchStart}
+        onTouchEnd={onTouchEnd}
+        className="flex-1 overflow-auto relative bg-slate-950"
+      >
         {isLoading && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-slate-950/60 z-10">
-            <Loader2 className="w-8 h-8 text-[#c9182b] animate-spin" />
-            <p className="text-sm font-medium text-slate-300 font-sans-telugu">
-              {t('loading')}
-            </p>
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3">
+            <Loader2 className="w-8 h-8 text-brand animate-spin" />
+            <p className="text-sm text-slate-400 font-sans-telugu">{t('loading')}</p>
           </div>
         )}
 
-        {error && (
-          <div className="my-auto max-w-md p-6 bg-slate-800 rounded-2xl text-center border border-slate-700">
-            <p className="text-rose-400 font-medium text-sm mb-4">{error}</p>
-            <a
-              href={edition.pdfUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 bg-[#c9182b] text-white px-4 py-2 rounded-xl text-xs font-bold"
-            >
-              <Download className="w-4 h-4" /> {t('openInBrowser')}
-            </a>
+        {hasError && (
+          <div className="absolute inset-0 flex items-center justify-center p-6">
+            <div className="max-w-sm p-6 bg-slate-900 rounded-2xl text-center ring-1 ring-white/10">
+              <p className="text-rose-300 text-sm mb-4">{t('pdfError')}</p>
+              <a
+                href={edition.pdfUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-brand text-sm font-semibold"
+              >
+                <Download className="w-4 h-4" /> {t('openInBrowser')}
+              </a>
+            </div>
           </div>
         )}
 
-        <div className={`transition-opacity duration-300 ${isLoading ? 'opacity-0' : 'opacity-100'}`}>
-          <canvas
-            ref={canvasRef}
-            className="shadow-2xl rounded-sm border border-slate-700 bg-white mx-auto"
-          />
+        <div className={`min-w-fit flex justify-center p-2 sm:p-8 transition-opacity duration-300 ${isLoading || hasError ? 'opacity-0' : 'opacity-100'}`}>
+          <canvas ref={canvasRef} className="bg-white shadow-2xl shadow-black/50 rounded-sm" />
         </div>
       </div>
 
-      {/* Bottom Floating Navigation Bar */}
+      {/* Bottom bar: page nav + zoom */}
       {numPages > 0 && (
-        <div className="h-14 bg-slate-950/95 border-t border-slate-800 flex items-center justify-center gap-4 px-4 shrink-0">
-          <button
-            disabled={currentPage <= 1}
-            onClick={() => setCurrentPage((p) => Math.max(p - 1, 1))}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-30 disabled:cursor-not-allowed text-xs font-semibold text-white transition-all cursor-pointer"
-          >
-            <ChevronLeft className="w-4 h-4" />
-            <span>{t('prevPage')}</span>
-          </button>
+        <div className="shrink-0 bg-slate-900 border-t border-white/5 safe-bottom pt-2 sm:pt-0 sm:pb-0">
+          <div className="sm:h-16 flex items-center justify-between gap-2 px-2 sm:px-4 max-w-3xl mx-auto">
+            <button
+              disabled={currentPage <= 1}
+              onClick={() => goTo(currentPage - 1)}
+              className="h-11 px-3 sm:px-4 inline-flex items-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/15 disabled:opacity-30 text-sm font-semibold"
+            >
+              <ChevronLeft className="w-5 h-5" />
+              <span className="hidden sm:inline">{t('prevPage')}</span>
+            </button>
 
-          <div className="flex items-center gap-2 text-xs font-medium text-slate-300">
-            <span>{t('page')}</span>
-            <input
-              type="number"
-              min={1}
-              max={numPages}
-              value={currentPage}
-              onChange={(e) => {
-                const val = parseInt(e.target.value, 10);
-                if (val >= 1 && val <= numPages) {
-                  setCurrentPage(val);
-                }
-              }}
-              className="w-12 bg-slate-800 border border-slate-700 text-white text-center py-1 rounded-md text-xs focus:outline-none focus:ring-1 focus:ring-blue-400"
-            />
-            <span>/ {numPages}</span>
+            <div className="flex items-center gap-2 sm:gap-4">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const v = parseInt(pageInput, 10);
+                  if (!isNaN(v)) goTo(v);
+                  else setPageInput(String(currentPage));
+                }}
+                className="flex items-center gap-1.5 text-sm text-slate-300"
+              >
+                <span className="hidden min-[400px]:inline">{t('page')}</span>
+                <input
+                  inputMode="numeric"
+                  value={pageInput}
+                  onChange={(e) => setPageInput(e.target.value.replace(/\D/g, ''))}
+                  onBlur={() => {
+                    const v = parseInt(pageInput, 10);
+                    if (!isNaN(v)) goTo(v);
+                    else setPageInput(String(currentPage));
+                  }}
+                  className="w-11 h-9 bg-slate-800 ring-1 ring-white/10 text-white text-center rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-400"
+                  aria-label={t('page')}
+                />
+                <span className="tabular-nums">/ {numPages}</span>
+              </form>
+
+              <div className="flex items-center rounded-xl bg-white/5">
+                <button onClick={() => setScale((s) => Math.max(MIN_SCALE, s - 0.2))} className={`${tb} inline-flex`} aria-label="Zoom out" title="Zoom out">
+                  <ZoomOut className="w-4 h-4" />
+                </button>
+                <span className="hidden sm:inline text-xs tabular-nums w-11 text-center text-slate-300">{Math.round(scale * 100)}%</span>
+                <button
+                  onClick={async () => setScale(await computeFitScale())}
+                  className={`${tb} inline-flex`}
+                  aria-label={t('fitWidth')}
+                  title={t('fitWidth')}
+                >
+                  <MoveHorizontal className="w-4 h-4" />
+                </button>
+                <button onClick={() => setScale((s) => Math.min(MAX_SCALE, s + 0.2))} className={`${tb} inline-flex`} aria-label="Zoom in" title="Zoom in">
+                  <ZoomIn className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <button
+              disabled={currentPage >= numPages}
+              onClick={() => goTo(currentPage + 1)}
+              className="h-11 px-3 sm:px-4 inline-flex items-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/15 disabled:opacity-30 text-sm font-semibold"
+            >
+              <span className="hidden sm:inline">{t('nextPage')}</span>
+              <ChevronRight className="w-5 h-5" />
+            </button>
           </div>
-
-          <button
-            disabled={currentPage >= numPages}
-            onClick={() => setCurrentPage((p) => Math.min(p + 1, numPages))}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-30 disabled:cursor-not-allowed text-xs font-semibold text-white transition-all cursor-pointer"
-          >
-            <span>{t('nextPage')}</span>
-            <ChevronRight className="w-4 h-4" />
-          </button>
         </div>
       )}
     </div>

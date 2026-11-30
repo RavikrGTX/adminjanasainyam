@@ -1,13 +1,10 @@
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
-  turbopack: {
-    rules: {
-      '*.css': {
-        loaders: ['@tailwindcss/turbopack'],
-        as: '*.css',
-      },
-    },
+  experimental: {
+    // Auth middleware buffers request bodies; the default 10MB limit silently
+    // truncates full newspaper PDFs, which are often 20–60MB.
+    proxyClientMaxBodySize: '100mb',
   },
 };
 

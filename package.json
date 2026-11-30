@@ -3,9 +3,10 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "dev": "next dev --webpack --port 3001",
-    "build": "next build --webpack",
-    "start": "next start --port 3001",
+    "build:css": "node -e \"const p=require('postcss'),t=require('@tailwindcss/postcss'),f=require('fs');p([t()]).process(f.readFileSync('src/app/globals.css','utf8'),{from:'src/app/globals.css'}).then(r=>f.writeFileSync('public/styles.css',r.css))\"",
+    "dev": "node -e \"const p=require('postcss'),t=require('@tailwindcss/postcss'),f=require('fs');p([t()]).process(f.readFileSync('src/app/globals.css','utf8'),{from:'src/app/globals.css'}).then(r=>f.writeFileSync('public/styles.css',r.css))\" && next dev --webpack",
+    "build": "node -e \"const p=require('postcss'),t=require('@tailwindcss/postcss'),f=require('fs');p([t()]).process(f.readFileSync('src/app/globals.css','utf8'),{from:'src/app/globals.css'}).then(r=>f.writeFileSync('public/styles.css',r.css))\" && next build --webpack",
+    "start": "next start",
     "lint": "eslint"
   },
   "dependencies": {

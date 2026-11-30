@@ -2,15 +2,16 @@
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Lock, User, AlertCircle, Loader2, ArrowRight, ShieldCheck } from 'lucide-react';
+import { Lock, User, AlertCircle, Loader2, ArrowRight, Eye, EyeOff, UploadCloud, Globe2, Share2 } from 'lucide-react';
 import { useLang } from '@/contexts/LanguageContext';
 import { LanguageToggle } from '@/components/LanguageToggle';
 
 export default function LoginPage() {
   const router = useRouter();
   const { t, lang } = useLang();
-  const [username, setUsername] = useState('admin');
-  const [password, setPassword] = useState('admin@janasainyam2026');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPw, setShowPw] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -24,8 +25,8 @@ export default function LoginPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username, password }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || t('invalidCredentials'));
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(res.status === 401 ? t('invalidCredentials') : data.error || t('invalidCredentials'));
       router.push('/');
       router.refresh();
     } catch (err: unknown) {
@@ -34,131 +35,144 @@ export default function LoginPage() {
     }
   };
 
+  const features = [
+    { icon: <UploadCloud className="w-5 h-5" />, text: t('loginFeature1') },
+    { icon: <Globe2 className="w-5 h-5" />, text: t('loginFeature2') },
+    { icon: <Share2 className="w-5 h-5" />, text: t('loginFeature3') },
+  ];
+
+  const inputCls =
+    'w-full h-12 pl-11 pr-4 rounded-xl bg-white ring-1 ring-slate-300 text-[15px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-navy transition';
+
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-900 via-[#0f2b5c] to-slate-900 px-4 py-12 relative overflow-hidden">
-      {/* Background Graphic Grid */}
-      <div className="absolute inset-0 opacity-5 pointer-events-none bg-[radial-gradient(#ffffff_1px,transparent_1px)] [background-size:24px_24px]" />
+    <div className="min-h-dvh grid lg:grid-cols-2 bg-white">
+      {/* Brand panel (desktop) */}
+      <aside className="relative hidden lg:flex flex-col justify-between overflow-hidden bg-navy text-white p-12">
+        <div className="pointer-events-none absolute -left-24 -bottom-24 w-[28rem] h-[28rem] rounded-full bg-white/4" />
+        <div className="pointer-events-none absolute right-0 top-1/3 w-80 h-80 rounded-full bg-brand/25 blur-3xl" />
 
-      {/* Crystal Clear Language Toggle - Top Right */}
-      <div className="fixed top-6 right-6 z-50">
-        <LanguageToggle variant="header" />
-      </div>
-
-      <div className="w-full max-w-md relative z-10">
-        {/* Logo & Brand Header */}
-        <div className="text-center mb-8">
-          <div className="w-48 h-20 mx-auto rounded-2xl overflow-hidden border-2 border-white/20 bg-white shadow-2xl mb-4 p-2 flex items-center justify-center">
+        <div className="relative">
+          <div className="inline-flex h-14 w-40 rounded-xl bg-white p-2 items-center justify-center shadow-lg">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/images/logo.jpg" alt="Janasainyam" className="w-full h-full object-contain" />
+            <img src="/images/logo.jpg" alt="Janasainyam" className="max-h-full max-w-full object-contain" />
           </div>
-          <h1 className="text-3xl font-extrabold text-white font-serif-telugu tracking-wide">
-            {lang === 'te' ? 'జనసైన్యం' : 'Janasainyam'}
-          </h1>
-          <p className="mt-1 text-xs font-semibold text-rose-400 uppercase tracking-widest">
-            {lang === 'te' ? 'తెలుగు దినపత్రిక • డిజిటల్ ఈ-పేపర్' : 'Telugu Daily Newspaper • Digital E-Paper'}
-          </p>
-          <p className="mt-2 text-sm text-blue-200">
-            {t('loginHeading')}
-          </p>
         </div>
 
-        {/* Login Form Card */}
-        <div className="bg-white/95 backdrop-blur-md rounded-3xl shadow-2xl p-8 border border-white/20 sm:px-10">
-          <form className="space-y-5" onSubmit={handleLogin}>
-            {errorMessage && (
-              <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{errorMessage}</span>
-              </div>
-            )}
+        <div className="relative max-w-md">
+          <p className="text-xs font-bold uppercase tracking-[0.2em] text-rose-300 mb-4">{t('loginSubtitle')}</p>
+          <h1 className="text-4xl xl:text-5xl font-bold font-serif-telugu leading-tight">{t('loginTagline')}</h1>
+          <ul className="mt-10 space-y-4">
+            {features.map((f, i) => (
+              <li key={i} className="flex items-center gap-3.5 text-blue-100">
+                <span className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center shrink-0">{f.icon}</span>
+                <span className="text-[15px]">{f.text}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
 
-            <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                {t('username')}
-              </label>
-              <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                  <User className="h-4 w-4" />
-                </div>
-                <input
-                  type="text"
-                  required
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder="admin"
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#0f2b5c] focus:border-transparent text-slate-900 bg-white"
-                />
-              </div>
+        <p className="relative text-xs text-blue-200/70 font-sans-telugu">{t('footer')}</p>
+      </aside>
+
+      {/* Form panel */}
+      <main className="relative flex flex-col">
+        <div className="flex items-center justify-between p-4 sm:p-6">
+          <div className="lg:hidden h-10 w-28 flex items-center">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/images/logo.jpg" alt="Janasainyam" className="max-h-full max-w-full object-contain" />
+          </div>
+          <LanguageToggle variant="light" className="ml-auto" />
+        </div>
+
+        <div className="flex-1 flex items-center justify-center px-5 sm:px-6 pb-12">
+          <div className="w-full max-w-sm">
+            <div className="mb-8">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-50 text-brand text-xs font-bold px-2.5 py-1 mb-4">
+                {lang === 'te' ? 'జనసైన్యం' : 'Janasainyam'} · {t('adminPortal')}
+              </span>
+              <h2 className="text-2xl sm:text-3xl font-bold text-slate-900">{t('loginWelcome')}</h2>
+              <p className="mt-1.5 text-slate-500">{t('loginWelcomeDesc')}</p>
             </div>
 
-            <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                {t('password')}
-              </label>
-              <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                  <Lock className="h-4 w-4" />
+            <form className="space-y-4" onSubmit={handleLogin}>
+              {errorMessage && (
+                <div role="alert" className="p-3 rounded-xl bg-rose-50 ring-1 ring-rose-200 text-rose-700 text-sm flex items-start gap-2 animate-pop-in">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{errorMessage}</span>
                 </div>
-                <input
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••••"
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#0f2b5c] focus:border-transparent text-slate-900 bg-white"
-                />
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="w-full bg-[#c9182b] hover:bg-[#a51322] text-white py-3 rounded-xl text-sm font-bold shadow-lg shadow-red-900/20 hover:shadow-xl active:scale-[0.99] transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
-            >
-              {isLoading ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>{t('signingIn')}</span>
-                </>
-              ) : (
-                <>
-                  <span>{t('signIn')}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </>
               )}
-            </button>
-          </form>
 
-          {/* Quick credentials hint */}
-          <div className="mt-6 pt-5 border-t border-slate-100">
-            <div className="bg-blue-50/70 rounded-xl p-3 text-xs text-slate-600 border border-blue-100 flex items-start justify-between gap-2">
-              <div className="flex items-start gap-2">
-                <ShieldCheck className="w-4 h-4 text-[#0f2b5c] shrink-0 mt-0.5" />
-                <div>
-                  <p className="font-semibold text-slate-800">{t('defaultCredentials')}:</p>
-                  <p className="text-[11px] text-slate-500 font-mono mt-0.5">
-                    admin / admin@janasainyam2026
-                  </p>
+              <div>
+                <label htmlFor="username" className="block text-sm font-medium text-slate-700 mb-1.5">
+                  {t('username')}
+                </label>
+                <div className="relative">
+                  <User className="w-[18px] h-[18px] text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="username"
+                    type="text"
+                    required
+                    autoFocus
+                    autoComplete="username"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    className={inputCls}
+                  />
                 </div>
               </div>
+
+              <div>
+                <label htmlFor="password" className="block text-sm font-medium text-slate-700 mb-1.5">
+                  {t('password')}
+                </label>
+                <div className="relative">
+                  <Lock className="w-[18px] h-[18px] text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="password"
+                    type={showPw ? 'text' : 'password'}
+                    required
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className={`${inputCls} pr-12`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPw((s) => !s)}
+                    aria-label={showPw ? t('hidePassword') : t('showPassword')}
+                    title={showPw ? t('hidePassword') : t('showPassword')}
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                  >
+                    {showPw ? <EyeOff className="w-[18px] h-[18px]" /> : <Eye className="w-[18px] h-[18px]" />}
+                  </button>
+                </div>
+              </div>
+
               <button
-                type="button"
-                onClick={() => {
-                  setUsername('admin');
-                  setPassword('admin@janasainyam2026');
-                }}
-                className="text-[11px] font-bold text-[#0f2b5c] hover:underline shrink-0 cursor-pointer"
+                type="submit"
+                disabled={isLoading}
+                className="w-full h-12 mt-2 rounded-xl bg-navy hover:bg-navy-light text-white text-[15px] font-semibold inline-flex items-center justify-center gap-2 shadow-lg shadow-navy/20 active:scale-[0.99] transition-all disabled:opacity-60"
               >
-                {t('autoFill')}
+                {isLoading ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    {t('signingIn')}
+                  </>
+                ) : (
+                  <>
+                    {t('signIn')}
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
               </button>
-            </div>
+            </form>
           </div>
         </div>
 
-        <p className="text-center text-xs text-blue-300/80 mt-6 font-sans-telugu">
-          {t('footer')}
-        </p>
-      </div>
+        <p className="lg:hidden pb-6 text-center text-xs text-slate-400 font-sans-telugu">{t('footer')}</p>
+      </main>
     </div>
   );
 }

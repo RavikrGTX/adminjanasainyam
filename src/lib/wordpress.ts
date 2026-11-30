@@ -116,7 +116,8 @@ export async function getWordPressEditions(): Promise<Edition[]> {
 export async function uploadToWordPress(
   fileBuffer: Buffer,
   fileName: string,
-  title: string
+  title: string,
+  meta: { date?: string; region?: string; pageCount?: number } = {}
 ): Promise<Edition | null> {
   const authHeader = getAuthHeader();
   if (!authHeader) {
@@ -142,7 +143,14 @@ export async function uploadToWordPress(
 
     const item: WordPressMediaItem = await res.json();
 
-    // Optionally update title
+    // Set the title and store edition metadata in the caption. The public
+    // e-paper site (janasainyam_new_demo, src/lib/editions.ts) reads this
+    // exact "key=value; key=value" format – keep the two in sync.
+    const captionParts = [
+      meta.date && `edition_date=${meta.date}`,
+      meta.pageCount && `pages=${meta.pageCount}`,
+      meta.region && `region=${meta.region.replace(/[;=\n]/g, ' ')}`,
+    ].filter(Boolean);
     try {
       await fetch(`${WP_URL}/wp-json/wp/v2/media/${item.id}`, {
         method: 'POST',
@@ -152,10 +160,11 @@ export async function uploadToWordPress(
         },
         body: JSON.stringify({
           title: title,
+          ...(captionParts.length ? { caption: captionParts.join('; ') } : {}),
         }),
       });
     } catch (e) {
-      console.warn('Could not update title on WP item:', e);
+      console.warn('Could not update title/metadata on WP item:', e);
     }
 
     const mediumThumb = item.media_details?.sizes?.medium?.source_url;

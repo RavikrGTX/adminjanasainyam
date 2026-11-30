@@ -50,6 +50,7 @@ export async function middleware(request: NextRequest) {
     pathname.startsWith('/images') ||
     pathname.startsWith('/uploads') ||
     pathname === '/favicon.ico' ||
+    pathname === '/styles.css' ||
     pathname === '/pdf.worker.min.mjs' ||
     pathname === '/api/auth/login' ||
     pathname === '/api/pdf-proxy' ||
