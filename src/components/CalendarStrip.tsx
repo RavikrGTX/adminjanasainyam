@@ -5,6 +5,7 @@ import { Check, Plus } from 'lucide-react';
 import { Edition } from '@/lib/types';
 import { addDays, shortDayName, toLocalDateStr } from '@/lib/dateUtils';
 import { useLang } from '@/contexts/LanguageContext';
+import { EDITION_KEYS } from '@/lib/editionCatalog';
 
 interface CalendarStripProps {
   editions: Edition[];
@@ -19,13 +20,20 @@ export function CalendarStrip({ editions, onPreview, onUpload }: CalendarStripPr
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const days = useMemo(() => {
+    // Prefer the main edition as the day's preview; count distinct editions per day.
     const byDate = new Map<string, Edition>();
-    for (const e of editions) if (!byDate.has(e.date)) byDate.set(e.date, e);
+    const keysByDate = new Map<string, Set<string>>();
+    for (const e of editions) {
+      const key = e.edition ?? 'main';
+      const current = byDate.get(e.date);
+      if (!current || (key === 'main' && (current.edition ?? 'main') !== 'main')) byDate.set(e.date, e);
+      keysByDate.set(e.date, (keysByDate.get(e.date) ?? new Set()).add(key));
+    }
     const now = new Date();
     return Array.from({ length: DAYS }, (_, i) => {
       const d = addDays(now, i - (DAYS - 1));
       const key = toLocalDateStr(d);
-      return { date: d, key, edition: byDate.get(key), isToday: i === DAYS - 1 };
+      return { date: d, key, edition: byDate.get(key), count: keysByDate.get(key)?.size ?? 0, isToday: i === DAYS - 1 };
     });
   }, [editions]);
 
@@ -56,13 +64,13 @@ export function CalendarStrip({ editions, onPreview, onUpload }: CalendarStripPr
       <div aria-hidden className="sm:hidden pointer-events-none absolute left-0 inset-y-0 w-8 z-10 bg-gradient-to-r from-white to-transparent" />
       <div ref={scrollRef} className="no-scrollbar overflow-x-auto px-4 sm:px-0 snap-x snap-mandatory scroll-px-4">
         <div className="grid grid-flow-col auto-cols-[3.25rem] sm:auto-cols-fr gap-1.5 sm:gap-2 min-w-max sm:min-w-0">
-          {days.map(({ date, key, edition, isToday }) => {
+          {days.map(({ date, key, edition, count, isToday }) => {
             const published = Boolean(edition);
             return (
               <button
                 key={key}
                 onClick={() => (edition ? onPreview(edition) : onUpload(key))}
-                title={edition ? edition.title : t('uploadEdition')}
+                title={edition ? `${edition.title} · ${count}/${EDITION_KEYS.length}` : t('uploadEdition')}
                 className={`group snap-end flex flex-col items-center gap-1 rounded-xl py-2.5 border transition-all ${
                   published
                     ? 'bg-emerald-50 hover:bg-emerald-100 border-emerald-200'
@@ -84,6 +92,15 @@ export function CalendarStrip({ editions, onPreview, onUpload }: CalendarStripPr
                 >
                   {published ? <Check className="w-3 h-3" strokeWidth={3} /> : <Plus className="w-3.5 h-3.5" />}
                 </span>
+                {published && (
+                  <span
+                    className={`text-[10px] font-bold tabular-nums leading-none ${
+                      count === EDITION_KEYS.length ? 'text-emerald-700' : 'text-amber-600'
+                    }`}
+                  >
+                    {count}/{EDITION_KEYS.length}
+                  </span>
+                )}
               </button>
             );
           })}

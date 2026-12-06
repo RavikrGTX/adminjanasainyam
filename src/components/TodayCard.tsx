@@ -15,6 +15,7 @@ import { useToast } from '@/components/ui/Toast';
 import { copyEditionLink, whatsappShareUrl } from '@/lib/share';
 import { EditionCover } from './EditionCover';
 import { WhatsAppIcon } from './icons/WhatsAppIcon';
+import { EDITION_NAMES } from '@/lib/editionCatalog';
 
 interface TodayCardProps {
   editions: Edition[];
@@ -28,7 +29,8 @@ export function TodayCard({ editions, username, onUpload, onPreview }: TodayCard
   const { toast } = useToast();
   const todayStr = toLocalDateStr();
   const todays = editions.filter((e) => e.date === todayStr);
-  const edition = todays[0];
+  // The main edition leads; the district checklist below covers the rest.
+  const edition = todays.find((e) => (e.edition ?? 'main') === 'main') ?? todays[0];
   const fmtDate = (d: string) => (lang === 'te' ? formatTeluguDate(d) : formatEnglishDate(d));
   const latest = editions[0];
 
@@ -111,10 +113,11 @@ export function TodayCard({ editions, username, onUpload, onPreview }: TodayCard
             <h2 className="mt-2.5 text-lg sm:text-xl font-bold text-slate-900 leading-snug line-clamp-2">{edition.title}</h2>
             <p className="mt-1 text-sm text-slate-500">
               {fmtDate(edition.date)}
-              {edition.region ? ` · ${edition.region}` : ''}
+              {` · ${EDITION_NAMES[edition.edition ?? 'main'][lang]}`}
             </p>
             <p className="mt-1 text-xs text-slate-400">
               {[
+                typeof edition.views === 'number' ? `👁 ${edition.views.toLocaleString('en-IN')} ${t('readers')}` : null,
                 edition.pageCount ? `${edition.pageCount} ${t('pages')}` : null,
                 edition.fileSize ? formatBytes(edition.fileSize) : null,
                 `${t('uploadedAgo')} ${formatRelativeTime(edition.uploadedAt, lang)}`,
@@ -148,11 +151,6 @@ export function TodayCard({ editions, username, onUpload, onPreview }: TodayCard
           />
         </div>
 
-        {todays.length > 1 && (
-          <p className="mt-4 pt-3 border-t border-slate-100 text-xs text-slate-500">
-            +{todays.length - 1} {lang === 'te' ? 'ఇతర సంచికలు ఈరోజు' : 'more edition(s) today'}
-          </p>
-        )}
       </div>
     </section>
   );

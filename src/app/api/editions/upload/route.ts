@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createEdition } from '@/lib/editions';
 import { refreshPublicSite } from '@/lib/articles';
+import { isEditionKey } from '@/lib/editionCatalog';
 
 export async function POST(request: Request) {
   try {
@@ -8,7 +9,8 @@ export async function POST(request: Request) {
     const file = formData.get('file') as File | null;
     const title = (formData.get('title') as string) || '';
     const date = (formData.get('date') as string) || new Date().toISOString().split('T')[0];
-    const region = (formData.get('region') as string) || 'ప్రధాన సంచిక (Main Edition)';
+    const editionRaw = formData.get('edition');
+    const editionKey = isEditionKey(editionRaw) ? editionRaw : 'main';
     const pageCountRaw = formData.get('pageCount') as string | null;
     const pageCount = pageCountRaw ? parseInt(pageCountRaw, 10) : undefined;
 
@@ -28,7 +30,7 @@ export async function POST(request: Request) {
       fileName: file.name,
       title: title || file.name.replace(/\.pdf$/i, ''),
       date,
-      region,
+      edition: editionKey,
       pageCount,
     });
 

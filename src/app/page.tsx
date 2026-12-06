@@ -7,6 +7,8 @@ import { TodayCard } from '@/components/TodayCard';
 import { StatsCards } from '@/components/StatsCards';
 import { CalendarStrip } from '@/components/CalendarStrip';
 import { EditionsTable } from '@/components/EditionsTable';
+import { EditionChecklist } from '@/components/EditionChecklist';
+import type { EditionKey } from '@/lib/editionCatalog';
 import { UploadModal } from '@/components/UploadModal';
 import { PdfPreviewModal } from '@/components/PdfPreviewModal';
 import { Edition, SyncStatus, UserSession } from '@/lib/types';
@@ -22,7 +24,9 @@ export default function DashboardPage() {
   const [loadError, setLoadError] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
 
-  const [upload, setUpload] = useState<{ open: boolean; date?: string; file?: File | null }>({ open: false });
+  const [upload, setUpload] = useState<{ open: boolean; date?: string; file?: File | null; edition?: EditionKey }>({
+    open: false,
+  });
   const [previewEdition, setPreviewEdition] = useState<Edition | null>(null);
   const [pageDrag, setPageDrag] = useState(false);
   const dragDepth = useRef(0);
@@ -71,8 +75,8 @@ export default function DashboardPage() {
     loadAll();
   }, [loadAll]);
 
-  const openUpload = useCallback((date?: string, file?: File | null) => {
-    setUpload({ open: true, date, file });
+  const openUpload = useCallback((date?: string, file?: File | null, edition?: EditionKey) => {
+    setUpload({ open: true, date, file, edition });
   }, []);
 
   const handleUploadSuccess = async () => {
@@ -140,6 +144,8 @@ export default function DashboardPage() {
           <>
             <TodayCard editions={editions} username={user?.username} onUpload={openUpload} onPreview={setPreviewEdition} />
 
+            <EditionChecklist editions={editions} onPreview={setPreviewEdition} onUpload={(d, ed) => openUpload(d, null, ed)} />
+
             <div className="grid grid-cols-1 xl:grid-cols-5 gap-5 sm:gap-6">
               <div className="xl:col-span-3">
                 <CalendarStrip editions={editions} onPreview={setPreviewEdition} onUpload={(d) => openUpload(d)} />
@@ -183,6 +189,7 @@ export default function DashboardPage() {
         isOpen={upload.open}
         initialDate={upload.date}
         initialFile={upload.file}
+        initialEdition={upload.edition}
         editions={editions}
         onClose={() => setUpload({ open: false })}
         onUploadSuccess={handleUploadSuccess}

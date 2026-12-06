@@ -10,6 +10,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { copyEditionLink, whatsappShareUrl } from '@/lib/share';
 import { EditionCover } from './EditionCover';
 import { WhatsAppIcon } from './icons/WhatsAppIcon';
+import { EDITION_KEYS, EDITION_NAMES, type EditionKey } from '@/lib/editionCatalog';
 
 interface EditionsTableProps {
   editions: Edition[];
@@ -24,6 +25,7 @@ export function EditionsTable({ editions, onPreview, onRefresh }: EditionsTableP
   const { toast } = useToast();
   const [query, setQuery] = useState('');
   const [month, setMonth] = useState('');
+  const [district, setDistrict] = useState<EditionKey | ''>('');
   const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
   const [visible, setVisible] = useState(PAGE_SIZE);
   const [pendingDelete, setPendingDelete] = useState<Edition | null>(null);
@@ -41,6 +43,7 @@ export function EditionsTable({ editions, onPreview, onRefresh }: EditionsTableP
     const q = query.trim().toLowerCase();
     return editions.filter((e) => {
       if (month && !e.date.startsWith(month)) return false;
+      if (district && (e.edition ?? 'main') !== district) return false;
       if (!q) return true;
       return (
         e.title.toLowerCase().includes(q) ||
@@ -51,10 +54,11 @@ export function EditionsTable({ editions, onPreview, onRefresh }: EditionsTableP
       );
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editions, query, month, lang]);
+  }, [editions, query, month, district, lang]);
 
   const shown = filtered.slice(0, visible);
-  const hasFilters = Boolean(query || month);
+  const hasFilters = Boolean(query || month || district);
+  const editionName = (e: Edition) => EDITION_NAMES[e.edition ?? 'main'][lang];
 
   const handleCopy = async (edition: Edition) => {
     const ok = await copyEditionLink(edition);
@@ -104,6 +108,26 @@ export function EditionsTable({ editions, onPreview, onRefresh }: EditionsTableP
               placeholder={t('searchPlaceholder')}
               className="w-full h-10 pl-9 pr-3 rounded-xl bg-slate-50 ring-1 ring-slate-200 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-navy focus:bg-white transition"
             />
+          </div>
+
+          <div className="relative">
+            <select
+              value={district}
+              onChange={(e) => {
+                setDistrict(e.target.value as EditionKey | '');
+                setVisible(PAGE_SIZE);
+              }}
+              aria-label={t('allDistricts')}
+              className="appearance-none h-10 pl-3 pr-8 rounded-xl bg-slate-50 ring-1 ring-slate-200 text-sm font-medium font-sans-telugu text-slate-700 focus:outline-none focus:ring-2 focus:ring-navy max-w-[8.5rem] sm:max-w-none"
+            >
+              <option value="">{t('allDistricts')}</option>
+              {EDITION_KEYS.map((k) => (
+                <option key={k} value={k}>
+                  {EDITION_NAMES[k][lang]}
+                </option>
+              ))}
+            </select>
+            <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           </div>
 
           <div className="relative">
@@ -160,6 +184,7 @@ export function EditionsTable({ editions, onPreview, onRefresh }: EditionsTableP
               onClick={() => {
                 setQuery('');
                 setMonth('');
+                setDistrict('');
               }}
               className="mt-4 inline-flex items-center gap-1.5 h-9 px-4 rounded-lg text-sm font-semibold text-navy bg-slate-100 hover:bg-slate-200"
             >
@@ -193,8 +218,10 @@ export function EditionsTable({ editions, onPreview, onRefresh }: EditionsTableP
                       <span>{fmtDate(e.date)}</span>
                     </p>
                     <p className="text-[11px] text-slate-400 mt-0.5">
-                      {formatBytes(e.fileSize)}
+                      <span className="font-semibold text-navy">{editionName(e)}</span>
+                      {` · ${formatBytes(e.fileSize)}`}
                       {e.pageCount ? ` · ${e.pageCount} ${t('pages')}` : ''}
+                      {typeof e.views === 'number' ? ` · 👁 ${e.views.toLocaleString('en-IN')}` : ''}
                     </p>
                   </div>
                 </div>
@@ -231,6 +258,7 @@ export function EditionsTable({ editions, onPreview, onRefresh }: EditionsTableP
                     <th className="py-3 pl-5 pr-3 font-semibold">{t('title')}</th>
                     <th className="py-3 px-3 font-semibold">{t('pubDateCol')}</th>
                     <th className="py-3 px-3 font-semibold">{t('sizeCol')}</th>
+                    <th className="py-3 px-3 font-semibold text-right">{t('readers')}</th>
                     <th className="py-3 pl-3 pr-5 font-semibold text-right">{t('actions')}</th>
                   </tr>
                 </thead>
@@ -244,7 +272,7 @@ export function EditionsTable({ editions, onPreview, onRefresh }: EditionsTableP
                           </span>
                           <span className="min-w-0">
                             <span className="block text-sm font-semibold text-slate-900 group-hover:text-navy line-clamp-1">{e.title}</span>
-                            <span className="block text-xs text-slate-400 truncate max-w-xs">{e.region || e.fileName}</span>
+                            <span className="block text-xs font-semibold text-navy/80 truncate max-w-xs font-sans-telugu">{editionName(e)}</span>
                           </span>
                         </button>
                       </td>
@@ -257,6 +285,9 @@ export function EditionsTable({ editions, onPreview, onRefresh }: EditionsTableP
                       <td className="py-3 px-3 whitespace-nowrap text-sm text-slate-600 tabular-nums">
                         {formatBytes(e.fileSize)}
                         {e.pageCount ? <span className="block text-xs text-slate-400">{e.pageCount} {t('pages')}</span> : null}
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap text-sm text-right font-semibold text-slate-700 tabular-nums">
+                        {typeof e.views === 'number' ? e.views.toLocaleString('en-IN') : '—'}
                       </td>
                       <td className="py-3 pl-3 pr-5">
                         <RowActions edition={e} {...actions} />
@@ -283,7 +314,9 @@ export function EditionsTable({ editions, onPreview, onRefresh }: EditionsTableP
                   </button>
                   <div className="p-3 flex-1 flex flex-col">
                     <p className="text-sm font-semibold text-slate-900 line-clamp-1">{e.title}</p>
-                    <p className="text-xs text-slate-500 mt-0.5">{fmtDate(e.date)}</p>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {fmtDate(e.date)} · <span className="font-semibold text-navy/80">{editionName(e)}</span>
+                    </p>
                     <div className="mt-2 pt-2 border-t border-slate-100">
                       <RowActions edition={e} {...actions} compact />
                     </div>

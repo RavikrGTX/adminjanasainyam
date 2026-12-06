@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { Edition } from './types';
+import { EDITION_NAMES, type EditionKey } from './editionCatalog';
 import { getWordPressEditions, uploadToWordPress, deleteFromWordPress, isWordPressConfigured } from './wordpress';
 
 // WordPress is the source of truth. The local JSON cache + uploads folder are
@@ -93,22 +94,24 @@ export async function createEdition({
   fileName,
   title,
   date,
-  region,
+  edition,
   pageCount,
 }: {
   fileBuffer: Buffer;
   fileName: string;
   title: string;
   date: string;
-  region: string;
+  edition: EditionKey;
   pageCount?: number;
 }): Promise<{ edition: Edition; storage: 'wordpress' | 'local' }> {
-  const wpResult = await uploadToWordPress(fileBuffer, fileName, title, { date, region, pageCount });
+  const region = EDITION_NAMES[edition].te;
+  const wpResult = await uploadToWordPress(fileBuffer, fileName, title, { date, edition, pageCount });
   if (wpResult) {
     const finalEdition: Edition = {
       ...wpResult,
       date: date || wpResult.date,
-      region: region || 'ప్రధాన సంచిక (Main Edition)',
+      edition,
+      region,
       pageCount,
     };
     saveLocalEdition(finalEdition);
@@ -127,7 +130,8 @@ export async function createEdition({
     id: `local-${Date.now()}`,
     title: title || 'జనసైన్యం దినపత్రిక',
     date: date || new Date().toISOString().split('T')[0],
-    region: region || 'ప్రధాన సంచిక (Main Edition)',
+    edition,
+    region,
     pdfUrl: `/uploads/editions/${cleanFileName}`,
     fileName: cleanFileName,
     fileSize: fileBuffer.length,

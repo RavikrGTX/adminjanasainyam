@@ -7,6 +7,7 @@ import { addDays, formatBytes, formatShortTeluguDate, toLocalDateStr } from '@/l
 import { getPdfMetadata } from '@/lib/pdfClient';
 import { useLang } from '@/contexts/LanguageContext';
 import { useToast } from '@/components/ui/Toast';
+import { EDITION_KEYS, EDITION_NAMES, type EditionKey } from '@/lib/editionCatalog';
 
 interface UploadModalProps {
   isOpen: boolean;
@@ -17,25 +18,21 @@ interface UploadModalProps {
   initialDate?: string;
   /** A file dropped onto the page before the modal opened. */
   initialFile?: File | null;
+  /** Pre-select an edition (e.g. from today's district checklist). */
+  initialEdition?: EditionKey;
 }
 
 const MAX_BYTES = 100 * 1024 * 1024;
 const LARGE_BYTES = 25 * 1024 * 1024;
 
-const REGIONS = [
-  { te: 'ప్రధాన సంచిక', key: 'mainEdition' },
-  { te: 'హైదరాబాద్ ఎడిషన్', key: 'hydEdition' },
-  { te: 'విజయవాడ ఎడిషన్', key: 'vijEdition' },
-  { te: 'విశాఖపట్నం ఎడిషన్', key: 'vizagEdition' },
-  { te: 'ప్రత్యేక అనుబంధం', key: 'specialEdition' },
-] as const;
 
 type Phase = 'idle' | 'sending' | 'publishing';
 
-const autoTitle = (date: string) => `జనసైన్యం దినపత్రిక - ${formatShortTeluguDate(date)}`;
+const autoTitle = (date: string, edition: EditionKey = 'main') =>
+  `జనసైన్యం దినపత్రిక${edition === 'main' ? '' : ` (${EDITION_NAMES[edition].te})`} - ${formatShortTeluguDate(date)}`;
 
-export function UploadModal({ isOpen, onClose, onUploadSuccess, editions, initialDate, initialFile }: UploadModalProps) {
-  const { t } = useLang();
+export function UploadModal({ isOpen, onClose, onUploadSuccess, editions, initialDate, initialFile, initialEdition }: UploadModalProps) {
+  const { t, lang } = useLang();
   const { toast } = useToast();
 
   const [file, setFile] = useState<File | null>(null);
@@ -45,7 +42,7 @@ export function UploadModal({ isOpen, onClose, onUploadSuccess, editions, initia
   const [date, setDate] = useState(toLocalDateStr());
   const [title, setTitle] = useState(autoTitle(toLocalDateStr()));
   const [titleTouched, setTitleTouched] = useState(false);
-  const [region, setRegion] = useState<string>(REGIONS[0].te);
+  const [edition, setEdition] = useState<EditionKey>('main');
   const [dragActive, setDragActive] = useState(false);
   const [phase, setPhase] = useState<Phase>('idle');
   const [progress, setProgress] = useState(0);
@@ -61,7 +58,7 @@ export function UploadModal({ isOpen, onClose, onUploadSuccess, editions, initia
     { label: t('yesterday'), value: toLocalDateStr(addDays(new Date(), -1)) },
     { label: t('tomorrow'), value: toLocalDateStr(addDays(new Date(), 1)) },
   ];
-  const duplicate = editions.some((e) => e.date === date);
+  const duplicate = editions.some((e) => e.date === date && (e.edition ?? 'main') === edition);
 
   const selectFile = useCallback(
     async (f: File) => {
@@ -96,9 +93,9 @@ export function UploadModal({ isOpen, onClose, onUploadSuccess, editions, initia
     if (!isOpen) return;
     const d = initialDate || toLocalDateStr();
     setDate(d);
-    setTitle(autoTitle(d));
+    setTitle(autoTitle(d, initialEdition ?? 'main'));
     setTitleTouched(false);
-    setRegion(REGIONS[0].te);
+    setEdition(initialEdition ?? 'main');
     setFile(null);
     setThumb(null);
     setPageCount(null);
@@ -126,7 +123,7 @@ export function UploadModal({ isOpen, onClose, onUploadSuccess, editions, initia
 
   const changeDate = (d: string) => {
     setDate(d);
-    if (!titleTouched) setTitle(autoTitle(d));
+    if (!titleTouched) setTitle(autoTitle(d, edition));
   };
 
   const onDrag = (e: React.DragEvent) => {
@@ -155,9 +152,9 @@ export function UploadModal({ isOpen, onClose, onUploadSuccess, editions, initia
 
     const fd = new FormData();
     fd.append('file', file);
-    fd.append('title', title.trim() || autoTitle(date));
+    fd.append('title', title.trim() || autoTitle(date, edition));
     fd.append('date', date);
-    fd.append('region', region);
+    fd.append('edition', edition);
     if (pageCount) fd.append('pageCount', String(pageCount));
 
     // XHR (not fetch) so we can show real upload progress.
@@ -362,10 +359,19 @@ export function UploadModal({ isOpen, onClose, onUploadSuccess, editions, initia
                 </div>
                 <div className="sm:col-span-2">
                   <label className="block text-sm font-medium text-slate-700 mb-1.5">{t('region')}</label>
-                  <select value={region} disabled={busy} onChange={(e) => setRegion(e.target.value)} className={inputCls}>
-                    {REGIONS.map((r) => (
-                      <option key={r.key} value={r.te}>
-                        {t(r.key)}
+                  <select
+                    value={edition}
+                    disabled={busy}
+                    onChange={(e) => {
+                      const next = e.target.value as EditionKey;
+                      setEdition(next);
+                      if (!titleTouched) setTitle(autoTitle(date, next));
+                    }}
+                    className={`${inputCls} font-sans-telugu`}
+                  >
+                    {EDITION_KEYS.map((k) => (
+                      <option key={k} value={k}>
+                        {EDITION_NAMES[k][lang]}
                       </option>
                     ))}
                   </select>

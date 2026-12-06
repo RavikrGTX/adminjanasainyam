@@ -1,8 +1,14 @@
+import type { EditionKey } from './editionCatalog';
+
 export interface Edition {
   id: string | number;
   title: string;
   date: string; // YYYY-MM-DD
-  region?: string; // e.g. ప్రధాన సంచిక (Main Edition)
+  region?: string; // display label, e.g. కరీంనగర్
+  /** Main edition or district key (see editionCatalog.ts). */
+  edition?: EditionKey;
+  /** Readers counted on the public site (needs the Janasainyam Tools plugin). */
+  views?: number;
   pdfUrl: string;
   thumbnailUrl?: string;
   fileName: string;
@@ -42,6 +48,7 @@ export interface WordPressMediaItem {
     sizes?: Record<string, { source_url: string; width: number; height: number }>;
   };
   source_url: string;
+  janasainyam_views?: number;
 }
 
 export interface SyncStatus {

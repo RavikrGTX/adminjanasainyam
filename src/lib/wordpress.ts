@@ -1,4 +1,5 @@
 import { Edition, SyncStatus, WordPressMediaItem } from './types';
+import { EDITION_NAMES, editionKeyFrom, type EditionKey } from './editionCatalog';
 
 export const WP_URL = (process.env.WORDPRESS_API_URL || 'https://lawngreen-wasp-141236.hostingersite.com')
   .trim()
@@ -72,7 +73,8 @@ export async function pingWordPress(): Promise<SyncStatus> {
   }
 }
 
-// Caption format written by uploadToWordPress: "edition_date=YYYY-MM-DD; pages=8; region=..."
+// Caption format written by uploadToWordPress:
+//   "edition_date=YYYY-MM-DD; pages=8; edition=karimnagar; region=కరీంనగర్"
 function parseCaptionMeta(html?: string): Record<string, string> {
   const out: Record<string, string> = {};
   if (!html) return out;
@@ -81,13 +83,13 @@ function parseCaptionMeta(html?: string): Record<string, string> {
     const [k, ...v] = part.split('=');
     if (k && v.length) out[k.trim()] = v.join('=').trim();
   }
-  if (out.edition_date && !/^d{4}-d{2}-d{2}$/.test(out.edition_date)) delete out.edition_date;
+  if (out.edition_date && !/^\d{4}-\d{2}-\d{2}$/.test(out.edition_date)) delete out.edition_date;
   return out;
 }
 
 function decodeEntities(str: string): string {
   return str
-    .replace(/&#(d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
     .replace(/&amp;/g, '&')
     .replace(/&quot;/g, '"')
     .replace(/&#039;|&apos;/g, "'")
@@ -95,46 +97,57 @@ function decodeEntities(str: string): string {
     .replace(/&gt;/g, '>');
 }
 
+// 11 editions a day: up to 3,000 PDFs (about 9 months) in the dashboard.
+const MAX_PAGES = 30;
+const MEDIA_FIELDS = 'id,date,slug,source_url,guid,title,caption,media_details,janasainyam_views';
+
+async function fetchMediaPage(page: number): Promise<{ items: WordPressMediaItem[]; totalPages: number }> {
+  const res = await fetch(
+    `${WP_URL}/wp-json/wp/v2/media?mime_type=application/pdf&per_page=100&page=${page}&_fields=${MEDIA_FIELDS}`,
+    { cache: 'no-store', signal: AbortSignal.timeout(15000) }
+  );
+  if (!res.ok) return { items: [], totalPages: 0 };
+  const items: unknown = await res.json();
+  return {
+    items: Array.isArray(items) ? (items as WordPressMediaItem[]) : [],
+    totalPages: Number(res.headers.get('x-wp-totalpages')) || 1,
+  };
+}
+
+function toEdition(item: WordPressMediaItem): Edition {
+  const mediumThumb = item.media_details?.sizes?.medium?.source_url;
+  const fullThumb = item.media_details?.sizes?.full?.source_url;
+  const meta = parseCaptionMeta(item.caption?.rendered);
+  const edition = editionKeyFrom(meta.edition, meta.region);
+  const pages = meta.pages ? parseInt(meta.pages, 10) : undefined;
+
+  return {
+    id: item.id,
+    title: item.title?.rendered ? decodeEntities(item.title.rendered).trim() : 'జనసైన్యం దినపత్రిక',
+    date: meta.edition_date || (item.date ? item.date.split('T')[0] : new Date().toISOString().split('T')[0]),
+    edition,
+    region: EDITION_NAMES[edition].te,
+    pdfUrl: item.source_url || item.guid?.rendered,
+    thumbnailUrl: mediumThumb || fullThumb || undefined,
+    pageCount: pages && !Number.isNaN(pages) ? pages : undefined,
+    fileName: item.slug || `edition-${item.id}.pdf`,
+    fileSize: item.media_details?.filesize || 0,
+    uploadedAt: item.date || new Date().toISOString(),
+    views: typeof item.janasainyam_views === 'number' ? item.janasainyam_views : undefined,
+    source: 'wordpress',
+  };
+}
+
 export async function getWordPressEditions(): Promise<Edition[]> {
   try {
-    const res = await fetch(`${WP_URL}/wp-json/wp/v2/media?mime_type=application/pdf&per_page=100`, {
-      method: 'GET',
-      next: { revalidate: 10 },
-      signal: AbortSignal.timeout(10000),
-    });
-
-    if (!res.ok) {
-      return [];
-    }
-
-    const items: WordPressMediaItem[] = await res.json();
-    if (!Array.isArray(items)) return [];
-
-    return items.map((item) => {
-      // Find thumbnail or fallback
-      const mediumThumb = item.media_details?.sizes?.medium?.source_url;
-      const fullThumb = item.media_details?.sizes?.full?.source_url;
-      const thumb = mediumThumb || fullThumb || undefined;
-
-      const meta = parseCaptionMeta(item.caption?.rendered);
-      const dateStr = meta.edition_date || (item.date ? item.date.split('T')[0] : new Date().toISOString().split('T')[0]);
-      const titleStr = item.title?.rendered ? decodeEntities(item.title.rendered).trim() : 'జనసైన్యం దినపత్రిక';
-      const pages = meta.pages ? parseInt(meta.pages, 10) : undefined;
-
-      return {
-        id: item.id,
-        title: titleStr,
-        date: dateStr,
-        region: meta.region || 'ప్రధాన సంచిక (Main Edition)',
-        pdfUrl: item.source_url || item.guid?.rendered,
-        thumbnailUrl: thumb,
-        pageCount: pages && !Number.isNaN(pages) ? pages : undefined,
-        fileName: item.slug || `edition-${item.id}.pdf`,
-        fileSize: item.media_details?.filesize || 0,
-        uploadedAt: item.date || new Date().toISOString(),
-        source: 'wordpress',
-      };
-    });
+    const first = await fetchMediaPage(1);
+    const pages = Math.min(first.totalPages, MAX_PAGES);
+    const rest = await Promise.all(Array.from({ length: Math.max(0, pages - 1) }, (_, i) => fetchMediaPage(i + 2)));
+    const seen = new Set<number>();
+    return [first, ...rest]
+      .flatMap((p) => p.items)
+      .filter((item) => !seen.has(item.id) && seen.add(item.id))
+      .map(toEdition);
   } catch (err) {
     console.error('Error fetching WordPress editions:', err);
     return [];
@@ -145,7 +158,7 @@ export async function uploadToWordPress(
   fileBuffer: Buffer,
   fileName: string,
   title: string,
-  meta: { date?: string; region?: string; pageCount?: number } = {}
+  meta: { date?: string; edition?: EditionKey; pageCount?: number } = {}
 ): Promise<Edition | null> {
   const authHeader = getAuthHeader();
   if (!authHeader) {
@@ -177,7 +190,8 @@ export async function uploadToWordPress(
     const captionParts = [
       meta.date && `edition_date=${meta.date}`,
       meta.pageCount && `pages=${meta.pageCount}`,
-      meta.region && `region=${meta.region.replace(/[;=\n]/g, ' ')}`,
+      meta.edition && `edition=${meta.edition}`,
+      meta.edition && `region=${EDITION_NAMES[meta.edition].te}`,
     ].filter(Boolean);
     try {
       await fetch(`${WP_URL}/wp-json/wp/v2/media/${item.id}`, {
@@ -201,8 +215,9 @@ export async function uploadToWordPress(
     return {
       id: item.id,
       title: title || item.title?.rendered,
-      date: item.date ? item.date.split('T')[0] : new Date().toISOString().split('T')[0],
-      region: 'ప్రధాన సంచిక (Main Edition)',
+      date: meta.date || (item.date ? item.date.split('T')[0] : new Date().toISOString().split('T')[0]),
+      edition: meta.edition ?? 'main',
+      region: EDITION_NAMES[meta.edition ?? 'main'].te,
       pdfUrl: item.source_url || item.guid?.rendered,
       thumbnailUrl: mediumThumb || fullThumb,
       fileName: fileName,
